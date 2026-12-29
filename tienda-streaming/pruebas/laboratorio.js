@@ -53,6 +53,42 @@ export function prepararInstalador(sql) {
 
 const texto = v => "'" + String(v).replaceAll("'", "''") + "'";
 
+/* Devuelve una función que corre SQL reutilizando conexiones de psql.
+   Dos consultas a la vez usan dos conexiones, como dos clientes de verdad. */
+export function conexiones(abrirPsql, abiertas = new Set()) {
+  const libres = [];
+  function abrir() {
+    const p = abrirPsql();
+    abiertas.add(p);
+    let salida = "", errores = "", turno = null;
+    function revisar() {
+      if (!turno || !salida.includes(turno.fin) || !errores.includes(turno.fin)) return;
+      const { ok, mal, fin, reloj } = turno;
+      const filas = salida.slice(0, salida.indexOf(fin)).replaceAll("\r\n", "\n").trim();
+      const m = errores.match(/(?:ERROR|FATAL):\s+(.*)/);
+      salida = errores = ""; turno = null;
+      clearTimeout(reloj);
+      if (m) mal(new Error(m[1].trim())); else ok(filas);
+    }
+    p.stdout.setEncoding("utf8").on("data", t => { salida += t; revisar(); });
+    p.stderr.setEncoding("utf8").on("data", t => { errores += t; revisar(); });
+    p.stdin.on("error", () => {});
+    p.on("close", () => {
+      abiertas.delete(p);
+      if (turno) { clearTimeout(turno.reloj); turno.mal(new Error("Se cortó la conexión: " + errores)); }
+    });
+    return consulta => new Promise((ok, mal) => {
+      const fin = "fin-" + randomUUID();
+      turno = { ok, mal, fin, reloj: setTimeout(() => p.kill(), 30_000) };
+      p.stdin.write(`discard all;\n${consulta}\n;\n\\echo ${fin}\n\\warn ${fin}\n`);
+    });
+  }
+  return async consulta => {
+    const correr = libres.pop() ?? abrir();
+    try { return await correr(consulta); } finally { libres.push(correr); }
+  };
+}
+
 export async function encenderLaboratorio() {
   const bin = carpetaDePostgres();
   const carpeta = mkdtempSync(join(tmpdir(), "tienda-pruebas-"));
@@ -109,44 +145,8 @@ export async function encenderLaboratorio() {
     });
   }
 
-  /* Lo mismo, pero reutilizando conexiones. Dos consultas a la vez usan dos
-     conexiones distintas, como dos clientes de verdad. */
-  function conexiones(base) {
-    const libres = [];
-    function abrir() {
-      const p = psql(base, DUENO);
-      abiertas.add(p);
-      let salida = "", errores = "", turno = null;
-      function revisar() {
-        if (!turno || !salida.includes(turno.fin) || !errores.includes(turno.fin)) return;
-        const { ok, mal, fin, reloj } = turno;
-        const filas = salida.slice(0, salida.indexOf(fin)).replaceAll("\r\n", "\n").trim();
-        const m = errores.match(/(?:ERROR|FATAL):\s+(.*)/);
-        salida = errores = ""; turno = null;
-        clearTimeout(reloj);
-        if (m) mal(new Error(m[1].trim())); else ok(filas);
-      }
-      p.stdout.setEncoding("utf8").on("data", t => { salida += t; revisar(); });
-      p.stderr.setEncoding("utf8").on("data", t => { errores += t; revisar(); });
-      p.stdin.on("error", () => {});
-      p.on("close", () => {
-        abiertas.delete(p);
-        if (turno) { clearTimeout(turno.reloj); turno.mal(new Error("Se cortó la conexión: " + errores)); }
-      });
-      return consulta => new Promise((ok, mal) => {
-        const fin = "fin-" + randomUUID();
-        turno = { ok, mal, fin, reloj: setTimeout(() => p.kill(), 30_000) };
-        p.stdin.write(`discard all;\n${consulta}\n;\n\\echo ${fin}\n\\warn ${fin}\n`);
-      });
-    }
-    return async consulta => {
-      const correr = libres.pop() ?? abrir();
-      try { return await correr(consulta); } finally { libres.push(correr); }
-    };
-  }
-
   function abrirTienda(base) {
-    const consultar = conexiones(base);
+    const consultar = conexiones(() => psql(base, DUENO), abiertas);
     const comoRol = (rol, id, consulta) => consultar(
       `begin;\nset local role ${rol};\n` +
       `set local "request.jwt.claims" = ${texto(JSON.stringify(id ? { sub: id, role: rol } : { role: rol }))};\n` +
@@ -163,7 +163,10 @@ export async function encenderLaboratorio() {
       sinSesion: consulta => comoRol("anon", null, consulta),
       /** Lo que puede hacer el servidor (funciones y bot). */
       servidor: consulta => comoRol("service_role", null, consulta),
-      /** Crea una persona inventada. La primera queda de administradora. */
+      /** La línea que corre el dueño en el SQL Editor de Supabase. */
+      nombrarAdmin: persona => sql(base,
+        `select hacer_admin(${texto(persona.nombre + "@example.com")})`, "postgres"),
+      /** Crea una persona inventada, como si se registrara en la tienda. */
       async registrar(nombre) {
         const id = randomUUID();
         await consultar(`insert into auth.users (id, email, raw_user_meta_data) values

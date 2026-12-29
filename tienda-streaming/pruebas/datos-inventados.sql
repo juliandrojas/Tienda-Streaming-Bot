@@ -3,12 +3,11 @@
 --  Nadie de aquí existe: los correos @example.com no reciben nada.
 -- ============================================================
 
--- La primera persona que se registra queda de administradora.
 insert into auth.users (id, email, raw_user_meta_data) values
-  ('00000000-0000-4000-8000-000000000001', 'admin@example.com', '{"nombre":"Admin de prueba"}');
-insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-4000-8000-000000000001', 'admin@example.com', '{"nombre":"Admin de prueba"}'),
   ('00000000-0000-4000-8000-000000000002', 'ana@example.com',   '{"nombre":"Ana de prueba"}'),
   ('00000000-0000-4000-8000-000000000003', 'beto@example.com',  '{"nombre":"Beto de prueba"}');
+select public.hacer_admin('admin@example.com');
 
 insert into public.productos (nombre, tipo, precio, nota, orden) values
   ('Cine Demo · Pantalla',        'pantalla',  5000, 'Producto inventado', 1),

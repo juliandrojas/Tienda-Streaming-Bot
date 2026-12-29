@@ -1145,7 +1145,7 @@ async function revisarSesion(s){
     b.textContent = "Ojo: no pude comprobar tu cuenta (" + error.message + "). Si las pestañas salen vacías, es por eso.";
     b.classList.remove("oculto");
   }else if(!admin){
-    b.textContent = "La base dice que esta cuenta no es de administrador, así que las pestañas van a salir vacías.";
+    b.textContent = "La base dice que esta cuenta no es de administrador, así que las pestañas van a salir vacías. Si es la tuya, mira el paso 8 de la guía de instalación.";
     b.classList.remove("oculto");
   }else{
     b.classList.add("oculto");
@@ -2185,7 +2185,7 @@ async function cargarRecargas(){
   try{ cargarPermisos(); }catch(err){ console.error("permisos:", err); }
   try{ cargarBloqueados(); }catch(err){ console.error("bloqueados:", err); }
   try{ verEstadoTienda(); }catch(err){ console.error("estado tienda:", err); }
-  const { data } = await sb.from("recargas")
+  const { data, error } = await sb.from("recargas")
     .select("*, perfiles(nombre,email,telefono)")
     .eq("estado","pendiente").order("creado_en");
   const pip = $("#pip");
@@ -2193,6 +2193,7 @@ async function cargarRecargas(){
   pip.classList.toggle("oculto", !data?.length);
 
   const c = $("#lista-recargas"); c.classList.remove("cargando");
+  if(error) return c.innerHTML = `<p class="vacio">No pude cargar las recargas: ${esc(error.message)}</p>`;
   c.innerHTML = data?.length
     ? `<div class="caja">` + data.map(r => `<div class="fila">
         <div class="quien">

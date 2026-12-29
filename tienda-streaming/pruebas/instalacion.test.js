@@ -15,7 +15,7 @@ describe("instalación", { concurrency: true }, () => {
 
   test("instalar.sql se puede correr otra vez sin perder datos", async () => {
     const t = await tiendaNueva();
-    await t.registrar("jefe");
+    await t.nombrarAdmin(await t.registrar("jefe"));
     await t.directo("insert into productos (nombre, tipo, precio) values ('Peliculón', 'pantalla', 5000)");
     await t.instalar();
     assert.equal(await t.directo("select nombre from productos"), "Peliculón");
@@ -25,6 +25,7 @@ describe("instalación", { concurrency: true }, () => {
   test("cada persona entra con sus propios permisos", async () => {
     const t = await tiendaNueva();
     const jefe = await t.registrar("jefe");
+    await t.nombrarAdmin(jefe);
     const ana = await t.registrar("ana");
     await t.registrar("beto");
 

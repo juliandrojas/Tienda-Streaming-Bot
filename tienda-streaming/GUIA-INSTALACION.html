@@ -181,12 +181,15 @@ const SUPABASE_KEY = "sb_publishable_xxxxxxxxxxxxxxxxxxxx";</pre>
 
 <h2 id="admin"><span class="n">8</span>Crear tu cuenta de administrador</h2>
 <div class="caja ojo">
-  <b>Importante:</b> la <b>primera</b> cuenta que se registra en la tienda queda como administrador.
-  Hazlo tú, antes de compartir la dirección con nadie.
+  <b>Importante:</b> registrarse en la tienda <b>no</b> da el puesto de administrador a nadie, ni siquiera a ti.
+  Lo das tú con una línea que solo se puede correr dentro de tu proyecto de Supabase.
 </div>
 <ol>
   <li>Abre la dirección de tu <b>tienda</b> y crea una cuenta con tu correo y una contraseña fuerte.</li>
-  <li>Con esa cuenta abierta, quédate un momento en la tienda: así el panel aprende cuál es la dirección de tu tienda (la usa para armar enlaces de regalo y de códigos).</li>
+  <li>En Supabase abre <span class="menu">SQL Editor</span>, pega esto cambiando el correo por el tuyo y toca <b>Run</b>:
+<pre>select public.hacer_admin('tu-correo@ejemplo.com');</pre>
+    Debe responder que ya eres administrador. Se hace una sola vez.</li>
+  <li>Vuelve a la tienda, recárgala con tu cuenta abierta y quédate un momento: así el panel aprende cuál es la dirección de tu tienda (la usa para armar enlaces de regalo y de códigos).</li>
   <li>Ahora abre la dirección de tu <b>panel</b> y entra con el mismo correo y contraseña.</li>
 </ol>
 
@@ -247,13 +250,15 @@ La tienda las entrega sola, en orden de llegada, cuando alguien compra.</p>
 where email_confirmed_at is null;</pre></details>
 
 <details><summary>Entré al panel pero dice que mi cuenta no es de administrador</summary>
-<p>Alguien se registró en la tienda antes que tú. Arréglalo en <span class="menu">SQL Editor</span> con esto, cambiando el correo por el tuyo:</p>
-<pre>insert into public.admins (id)
-select id from auth.users where email = 'tu-correo@ejemplo.com'
-on conflict do nothing;</pre>
-<p>Y para quitarle el permiso a la otra cuenta:</p>
-<pre>delete from public.admins
-where id = (select id from auth.users where email = 'correo-equivocado@ejemplo.com');</pre></details>
+<p>Falta nombrarte administrador (paso 8). Córrelo en <span class="menu">SQL Editor</span>, cambiando el correo por el tuyo:</p>
+<pre>select public.hacer_admin('tu-correo@ejemplo.com');</pre>
+<p>Y si alguna vez nombras a la cuenta equivocada, quítale el puesto así:</p>
+<pre>with quitado as (
+  delete from public.admins
+  where id = (select id from auth.users where email = 'correo-equivocado@ejemplo.com')
+  returning id
+)
+update public.perfiles set es_admin = false where id in (select id from quitado);</pre></details>
 
 <details><summary>El instalador dio un error</summary>
 <p>Copia el mensaje de error tal cual. Lo más común es haber pegado solo una parte del archivo: vuelve a copiar <b>todo</b> <code>instalar.sql</code> y córrelo otra vez (no daña nada).</p></details>

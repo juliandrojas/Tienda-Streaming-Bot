@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test --test-isolation=none",
-    "desarrollo": "node cargar-desarrollo.js"
+    "desarrollo": "node cargar-desarrollo.js",
+    "servidor": "node servidor-local.js"
   },
   "engines": {
     "node": ">=24"

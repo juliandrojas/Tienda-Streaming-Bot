@@ -144,6 +144,16 @@ create table if not exists public.recargas (
   nota_admin text,
   huella text
 );
+-- Sin este enlace el panel no puede unir cada recarga con su cliente y la lista
+-- sale vacía. Va aparte para que también llegue a las tiendas ya instaladas;
+-- "not valid" evita que una recarga vieja sin perfil detenga la actualización.
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'recargas_usuario_perfil_fkey'
+                  and conrelid = 'public.recargas'::regclass) then
+    alter table public.recargas add constraint recargas_usuario_perfil_fkey
+      foreign key (usuario_id) references public.perfiles(id) on delete cascade not valid;
+  end if;
+end $$;
 create unique index if not exists recargas_huella_aprobada_unica on public.recargas (huella)
   where huella is not null and estado = 'aprobada';
 create unique index if not exists recargas_referencia_aprobada_unica on public.recargas (lower(trim(referencia)))
@@ -1510,21 +1520,32 @@ end $function$;
 CREATE OR REPLACE FUNCTION public.crear_perfil()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
-declare v_primero boolean;
 begin
-  v_primero := not exists (select 1 from public.admins);
-  if not v_primero and not public.tienda_abierta() then
+  if not public.tienda_abierta() then
     raise exception 'La tienda está cerrada y no está creando cuentas nuevas';
   end if;
-  insert into public.perfiles (id, email, nombre, telefono, es_admin)
+  insert into public.perfiles (id, email, nombre, telefono)
     values (new.id, new.email,
             new.raw_user_meta_data->>'nombre',
-            new.raw_user_meta_data->>'telefono',
-            v_primero);
-  if v_primero then
-    insert into public.admins (id) values (new.id) on conflict do nothing;
-  end if;
+            new.raw_user_meta_data->>'telefono');
   return new;
+end $function$;
+
+-- Nombra al administrador. Se corre UNA vez, desde el SQL Editor de Supabase:
+--   select public.hacer_admin('tu-correo@ejemplo.com');
+-- Nadie la puede llamar desde la tienda, el panel ni el servidor.
+CREATE OR REPLACE FUNCTION public.hacer_admin(p_correo text)
+ RETURNS text LANGUAGE plpgsql SET search_path TO 'public'
+AS $function$
+declare v_id uuid; v_correo text := lower(btrim(coalesce(p_correo,'')));
+begin
+  select id into v_id from auth.users where lower(email) = v_correo;
+  if v_id is null then
+    raise exception 'No hay ninguna cuenta con el correo "%". Regístrate primero en la tienda.', v_correo;
+  end if;
+  insert into public.admins (id) values (v_id) on conflict do nothing;
+  update public.perfiles set es_admin = true where id = v_id;
+  return 'Listo: ' || v_correo || ' ya es administrador';
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.crear_regalo(p_producto bigint, p_usos integer DEFAULT 1, p_horas integer DEFAULT 48, p_dias integer DEFAULT 30, p_solo_para uuid DEFAULT NULL::uuid, p_motivo text DEFAULT NULL::text)
@@ -3634,6 +3655,9 @@ begin
   end loop;
 end $$;
 
+-- Ni siquiera el servidor nombra administradores: solo el SQL Editor.
+revoke all on function public.hacer_admin(text) from service_role;
+
 -- Se pueden usar SIN haber entrado (portada y registro)
 grant execute on function public.marca_publica()                     to anon, authenticated;
 grant execute on function public.existe_correo(text)                 to anon, authenticated;
@@ -3717,7 +3741,8 @@ create policy "el admin borra la marca" on storage.objects for delete to authent
 --  DISPARADORES (cosas que pasan solas)
 -- ============================================================
 
--- Al registrarse alguien se le crea su perfil. El PRIMERO queda de administrador.
+-- Al registrarse alguien se le crea su perfil de cliente. Registrarse nunca da
+-- el puesto de administrador: para eso está hacer_admin().
 drop trigger if exists al_crear_usuario on auth.users;
 create trigger al_crear_usuario after insert on auth.users
   for each row execute function public.crear_perfil();
