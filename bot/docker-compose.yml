@@ -1,0 +1,56 @@
+services:
+  evolution-api:
+    image: evoapicloud/evolution-api:v2.3.7
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file: .env.evolution
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  bot:
+    # Se construye con el Dockerfile: ya no se monta la carpeta del proyecto,
+    # así que los .env y las llaves no quedan dentro del contenedor.
+    build: .
+    restart: unless-stopped
+    depends_on:
+      evolution-api:
+        condition: service_started
+    env_file: .env.bot
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: .env.evolution
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+    volumes:
+      - evolution_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - evolution_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  evolution_instances:
+  evolution_postgres:
+  evolution_redis:

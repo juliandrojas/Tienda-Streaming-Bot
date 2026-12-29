@@ -1,0 +1,23 @@
+{
+  "rewrites": [
+    {
+      "source": "/webhook/evolution",
+      "destination": "/api/webhook/evolution"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/health"
+    }
+  ],
+  "functions": {
+    "api/webhook/evolution.js": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/backup",
+      "schedule": "0 6 * * *"
+    }
+  ]
+}

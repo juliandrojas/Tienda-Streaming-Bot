@@ -1,0 +1,121 @@
+import { advance, slotTaken } from './conversation.js';
+import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isIncoming, sendList, sendText } from './evolution.js';
+import { hasValidWebhookSecret } from './security.js';
+import { createCalendarEvent } from './calendar.js';
+
+const MAX_SAVE_ATTEMPTS = 5;
+const MAX_FORWARDED_FILES = 10;
+
+/**
+ * Crea el manejador HTTP independiente de Express o Vercel.
+ *
+ * Orden de las operaciones:
+ * 1. Se lee el diálogo, se avanza y se guarda con bloqueo optimista. Si otro
+ *    mensaje del mismo contacto (por ejemplo, varias fotos a la vez) guardó
+ *    antes, se vuelve a leer y a procesar, así no se pierde ningún adjunto.
+ * 2. Se ejecutan los efectos: solicitud, calendario, aviso al tutor y respuesta.
+ * 3. Si un efecto falla, se restaura el diálogo anterior y se libera el mensaje
+ *    para que el reintento de Evolution lo procese desde el mismo punto.
+ */
+export function createEvolutionWebhook({ store, evolution, settings, webhookSecret, calendar, logger = console }) {
+  async function logError(source, error, messageId) {
+    logger.error(`[${source}]`, error.message);
+    try { await store.logError?.({ source, message: error.message, messageId }); } catch (logFailure) { logger.error('No se pudo registrar el error:', logFailure.message); }
+  }
+
+  async function advanceAndSave(contact, message, attachment) {
+    for (let attempt = 1; attempt <= MAX_SAVE_ATTEMPTS; attempt += 1) {
+      const { conversation: previous, version } = await store.load(contact);
+      let result = advance(previous, message, settings, attachment);
+      if (result.slot && await store.isSlotTaken(result.slot, contact)) result = slotTaken(result.conversation);
+      const savedVersion = await store.save(contact, result.conversation, version);
+      if (savedVersion !== null) return { previous, result, savedVersion };
+    }
+    throw new Error('No se pudo guardar la conversación por mensajes simultáneos.');
+  }
+
+  /** Notifica al tutor y le reenvía los adjuntos. Los adjuntos son de mejor esfuerzo. */
+  async function notifyTutor(contact, request, messageId) {
+    await sendText({
+      ...evolution, number: settings.tutorNumber,
+      text: `Nueva tutoría confirmada\nEstudiante: ${request.name}\nContacto: ${contactLabel(contact)}\nTema: ${request.need}\nHorario: ${request.availability}\nMaterial: ${request.material ?? 'Sin adjuntos'}`
+    });
+    const files = (request.materials ?? []).filter((attachment) => attachment.messageId);
+    let failed = files.length > MAX_FORWARDED_FILES ? files.length - MAX_FORWARDED_FILES : 0;
+    for (const [index, attachment] of files.slice(0, MAX_FORWARDED_FILES).entries()) {
+      try {
+        await forwardMedia({ ...evolution, number: settings.tutorNumber, attachment, caption: `Material de ${request.name} (${index + 1}/${files.length})` });
+      } catch (error) {
+        failed += 1;
+        await logError('forward-media', error, messageId);
+      }
+    }
+    if (failed > 0) {
+      await sendText({ ...evolution, number: settings.tutorNumber, text: `No pude reenviar ${failed} adjunto(s) de ${request.name}. Revísalos en el chat del bot con ${contactLabel(contact)}.` });
+    }
+  }
+
+  async function completeRequest(contact, data, messageId) {
+    const request = await store.saveRequest(contact, data, messageId);
+    if (!request?.id) throw new Error('No se pudo guardar la solicitud confirmada.');
+
+    if (!request.calendar_event_id && calendar?.calendarId && (calendar?.accessToken || calendar?.refreshToken)) {
+      try {
+        const event = await createCalendarEvent({ ...calendar, request: { ...data, contact: contactLabel(contact) } });
+        if (event?.id) await store.setCalendarEvent(request.id, event.id);
+      } catch (calendarError) {
+        // El calendario no bloquea la solicitud: queda "Pendiente" en el panel.
+        await logError('calendar', calendarError, messageId);
+      }
+    }
+
+    if (settings.tutorNumber && !request.tutor_notified_at) {
+      await notifyTutor(contact, data, messageId);
+      await store.markTutorNotified(request.id);
+    }
+  }
+
+  return async (req, res) => {
+    if (!hasValidWebhookSecret(req, webhookSecret)) return res.status(401).json({ ok: false, error: 'Webhook no autorizado.' });
+    if (!isIncoming(req.body)) return res.status(200).json({ ok: true, ignored: true });
+
+    const contact = incomingContact(req.body);
+    const message = incomingText(req.body);
+    const attachment = incomingAttachment(req.body);
+    if (!message && !attachment) return res.status(200).json({ ok: true, ignored: true });
+
+    const messageId = incomingMessageId(req.body);
+    let claimedMessage = false;
+    try {
+      if (messageId) {
+        claimedMessage = await store.claimMessage(messageId);
+        if (!claimedMessage) return res.status(200).json({ ok: true, ignored: true, duplicate: true });
+      }
+
+      const { previous, result, savedVersion } = await advanceAndSave(contact, message, attachment);
+      try {
+        if (result.confirmed) await completeRequest(contact, result.conversation.data, messageId);
+        if (result.options) await sendList({ ...evolution, number: contact, text: result.reply, options: result.options });
+        else await sendText({ ...evolution, number: contact, text: result.reply });
+      } catch (effectError) {
+        try {
+          await store.restore(contact, previous, savedVersion);
+        } catch (restoreError) {
+          logger.error('No se pudo restaurar la conversación:', restoreError.message);
+        }
+        throw effectError;
+      }
+      return res.status(200).json({ ok: true });
+    } catch (error) {
+      if (claimedMessage) {
+        try {
+          await store.releaseMessage(messageId);
+        } catch (releaseError) {
+          logger.error('No se pudo liberar el mensaje para reintento:', releaseError.message);
+        }
+      }
+      await logError('webhook', error, messageId);
+      return res.status(500).json({ ok: false });
+    }
+  };
+}

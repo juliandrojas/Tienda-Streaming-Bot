@@ -1,0 +1,13 @@
+node_modules
+.git
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.tmp
+data
+qr-kazu-bot*.png
+test
+docs
+supabase

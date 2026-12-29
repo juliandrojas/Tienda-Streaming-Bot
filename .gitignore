@@ -1,0 +1,30 @@
+# Dependencias
+node_modules/
+
+# Variables de entorno con valores reales (solo se versiona el ejemplo)
+.env
+.env.*
+!.env.example
+
+# Llaves y certificados
+*.key
+*.pem
+*.ppk
+*.p12
+*.pfx
+
+# Datos locales, temporales y códigos QR de WhatsApp
+data/
+.tmp/
+qr-kazu-bot*.png
+
+# Herramientas y registros
+.vercel/
+supabase/.temp/
+coverage/
+*.log
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
