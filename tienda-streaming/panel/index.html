@@ -303,7 +303,8 @@ document.documentElement.setAttribute("data-tema",t);}catch(e){}})();
         <strong style="display:block;margin-bottom:4px">Clientes bloqueados</strong>
         <p class="ayuda" style="margin-bottom:10px">El sistema bloquea solo a quien manda
         un comprobante que no cuadra: pago a otra persona, monto muy distinto al de la foto,
-        o una foto que ya se le abonó. Pierden la recarga automática hasta que tú los sueltes.</p>
+        o una foto que ya se le abonó. Pierden la recarga automática. Soltarlos no se la devuelve:
+        si la quieres otra vez para ellos, dásela abajo.</p>
         <div id="bl-lista" class="cargando">Cargando…</div>
 
         <div class="campo" style="margin-top:14px">
@@ -2536,7 +2537,7 @@ $("#cierre-boton").onclick = async () => {
 };
 
 /* ================= BLOQUEADOS =================
-   El permiso se gana con historial y se pierde al primer intento
+   El permiso lo da el administrador y se pierde al primer intento
    raro. Aquí el administrador ve a quién bloqueó el sistema y por qué, y puede
    soltarlo o bloquear a alguien a mano. */
 
@@ -2602,10 +2603,10 @@ document.addEventListener("click", async e => {
   const so = e.target.closest("[data-soltar]");
   if(so){
     const nom = so.dataset.nom || "este cliente";
-    if(!confirm("¿Soltar a " + nom + "?\n\nVuelve al tramo que le corresponda por su historial.")) return;
-    const { data, error } = await sb.rpc("desbloquear_auto", { p_usuario: so.dataset.soltar });
+    if(!confirm("¿Soltar a " + nom + "?\n\nQueda desbloqueado, pero sin recarga inmediata. Si se la quieres devolver, dale el permiso otra vez.")) return;
+    const { error } = await sb.rpc("desbloquear_auto", { p_usuario: so.dataset.soltar });
     if(error) return avisar(error.message, true);
-    avisar(nom + " liberado · tramo " + ((data && data.tramo) || "recalculado"));
+    avisar(nom + " quedó desbloqueado, sin recarga inmediata");
     cargarBloqueados(); cargarPermisos();
   }
 });
@@ -2716,13 +2717,14 @@ async function cargarAutomaticas(){
   $$("[data-revra]").forEach(b => b.onclick = async () => {
     const nom = b.dataset.nom || "el cliente";
     if(!confirm(`¿Le quito ${pesos(+b.dataset.monto)} a ${nom}?\n\n` +
-                "Se le descuenta del saldo y queda anotado.")) return;
+                "Se le descuenta del saldo y queda anotado. Si ya gastó una parte, se le quita lo que le quede.")) return;
     const motivo = prompt("¿Por qué? (queda anotado)") || null;
     const quitar = confirm("¿También le quito el permiso de recarga inmediata?");
     const { data, error } = await sb.rpc("revertir_recarga",
       { p_id: +b.dataset.revra, p_motivo: motivo, p_quitar_permiso: quitar });
     if(error) return avisar(error.message, true);
-    avisar(`Devuelto. ${nom} queda con ${pesos(data.saldo)}`);
+    if(data.falta > 0) avisar(`Le quité ${pesos(data.quitado)} a ${nom}. Faltaron ${pesos(data.falta)}: ya los había gastado`, true);
+    else avisar(`Devuelto. ${nom} queda con ${pesos(data.saldo)}`);
     cargarAutomaticas();
   });
 

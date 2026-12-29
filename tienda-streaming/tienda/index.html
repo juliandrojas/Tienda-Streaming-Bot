@@ -5587,11 +5587,10 @@ sb.auth.onAuthStateChange((ev) => {
   });
 })();
 
-/* ================= CÓMO SE GANA LA RECARGA INMEDIATA =================
+/* ================= CÓMO SE CONSIGUE LA RECARGA INMEDIATA =================
    Quien no tiene el permiso no veía nada y creía que la app estaba rota.
-   Se le explica la regla: la primera recarga aprobada a mano ES la
-   verificación, y de ahí en adelante va solo. Solo si el lector está
-   encendido en el panel. */
+   Se le explica la regla: el permiso lo da la tienda, cliente por cliente.
+   Solo si el lector está encendido en el panel. */
 function explicarDesbloqueo(){
   const caja = document.getElementById("como-desbloquear");
   const auto = document.getElementById("zona-auto");
@@ -5605,14 +5604,13 @@ function explicarDesbloqueo(){
     '<div class="caja-desbloqueo">' +
       '<b>¿Cómo hago para que mi saldo entre solo? 🔓</b>' +
       "<p>Hay clientes a los que el saldo les entra en segundos, sin esperar a que " +
-      "alguien de la tienda esté despierto. No es un plan ni se paga: se gana con el trato.</p>" +
+      "alguien de la tienda esté despierto. No es un plan ni se paga: la tienda lo activa " +
+      "a clientes de confianza, uno por uno.</p>" +
       '<ol class="pasos-desbloqueo">' +
-        "<li><b>Tu primera recarga se aprueba a mano.</b> Esa primera vez es la " +
-        "que sirve de verificación, y solo pasa una vez.</li>" +
-        "<li><b>Desde la segunda, te entra solo.</b> Subes la foto del comprobante " +
-        "y el saldo aparece en segundos, hasta " + pesos(Number(MARCA.tope_tramo_bajo) || 20000) + " al día.</li>" +
-        "<li><b>Cuando lleves " + pesos(Number(MARCA.tramo_alto_desde) || 15000) + " en compras</b>, el tope te sube " +
-        "a " + pesos(Number(MARCA.tope_tramo_alto) || 50000) + " al día. Se recalcula solo, no hay que pedir nada.</li>" +
+        "<li><b>Haz tus recargas como siempre.</b> Las revisamos y te las abonamos a mano.</li>" +
+        "<li><b>Si te interesa, pídelo por el chat.</b> La tienda decide si te lo activa " +
+        "y hasta cuánto puedes recargar al día.</li>" +
+        "<li><b>Cuando lo tengas</b>, subes la foto del comprobante y el saldo te entra solo.</li>" +
       "</ol>" +
       "<p class=\"chico\">Mientras tanto, usa el botón de abajo para avisar de tu recarga. " +
       "Te la abonamos apenas la veamos.</p>" +

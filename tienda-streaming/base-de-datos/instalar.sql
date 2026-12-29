@@ -2777,18 +2777,23 @@ begin
                             'sin_historial', v_sin, 'bloqueados', v_bloq);
 end $function$;
 
+-- Ajusta los topes de quien YA tiene la recarga inmediata. Nunca da el permiso:
+-- eso solo lo hace el administrador con permitir_recarga_auto().
 CREATE OR REPLACE FUNCTION public.recalcular_tramo(p_usuario uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
 declare
   v_gastado bigint; v_recargas integer; v_bloqueado boolean; v_tenia boolean;
   v_desde integer; v_alto integer; v_bajo integer;
-  v_auto boolean; v_tope integer;
+  v_tope integer;
 begin
   select bloqueado_auto, coalesce(recarga_auto,false) into v_bloqueado, v_tenia from perfiles where id = p_usuario;
   if v_bloqueado then
     update perfiles set recarga_auto = false where id = p_usuario;
     return jsonb_build_object('tramo', 'bloqueado', 'auto', false);
+  end if;
+  if not coalesce(v_tenia, false) then
+    return jsonb_build_object('tramo', 'sin permiso', 'auto', false);
   end if;
 
   select coalesce((select valor::int from ajustes where clave='tramo_alto_desde'), 15000),
@@ -2803,25 +2808,28 @@ begin
     from movimientos where usuario_id = p_usuario and tipo = 'recarga';
 
   if v_recargas < 1 then
-    -- sin historial: no se le da, pero si el administrador ya se lo dio a mano, se respeta
-    return jsonb_build_object('tramo', case when v_tenia then 'dado a mano' else 'sin historial' end,
-                              'auto', v_tenia, 'gastado', v_gastado, 'recargas', 0);
+    -- sin historial: se respetan los topes que puso el administrador
+    return jsonb_build_object('tramo', 'dado a mano', 'auto', true, 'gastado', v_gastado, 'recargas', 0);
   elsif v_gastado >= v_desde then
-    v_auto := true;  v_tope := v_alto;
+    v_tope := v_alto;
   else
-    v_auto := true;  v_tope := v_bajo;
+    v_tope := v_bajo;
   end if;
 
   update perfiles
-     set recarga_auto = v_auto, tope_recarga = v_tope, tope_diario = v_tope
+     set tope_recarga = v_tope, tope_diario = v_tope
    where id = p_usuario;
 
   return jsonb_build_object(
     'tramo', case when v_gastado >= v_desde then 'alto' else 'bajo' end,
-    'auto', v_auto, 'tope', v_tope, 'gastado', v_gastado, 'recargas', v_recargas);
+    'auto', true, 'tope', v_tope, 'gastado', v_gastado, 'recargas', v_recargas);
 end $function$;
 
-CREATE OR REPLACE FUNCTION public.recarga_automatica(p_monto integer, p_metodo text, p_referencia text, p_comprobante text DEFAULT NULL::text, p_lectura jsonb DEFAULT NULL::jsonb, p_huella text DEFAULT NULL::text)
+-- Abona sin que el administrador intervenga. SOLO la puede llamar el servidor
+-- (service_role), desde la función leer-comprobante y después de leer la foto.
+-- Nunca se le da a "authenticated": el cliente podría inventarse el pago.
+drop function if exists public.recarga_automatica(integer, text, text, text, jsonb, text);
+CREATE OR REPLACE FUNCTION public.recarga_automatica(p_usuario uuid, p_monto integer, p_metodo text, p_referencia text, p_comprobante text DEFAULT NULL::text, p_lectura jsonb DEFAULT NULL::jsonb, p_huella text DEFAULT NULL::text)
  RETURNS json LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
 declare
@@ -2831,9 +2839,10 @@ declare
   v_minimo integer := coalesce((select nullif(valor,'')::int from public.ajustes where clave='recarga_minima'), 1000);
 begin
   perform public.exigir_tienda_abierta();
+  perform public.exigir_modulo('lector');
 
   select id, nombre, saldo, recarga_auto, tope_recarga, tope_diario
-    into v_perfil from public.perfiles where id = auth.uid() for update;
+    into v_perfil from public.perfiles where id = p_usuario for update;
   if v_perfil.id is null then raise exception 'No encuentro tu perfil'; end if;
 
   if not v_perfil.recarga_auto then
@@ -2848,15 +2857,17 @@ begin
     raise exception 'No pude identificar el comprobante';
   end if;
 
+  -- lo que se echó atrás tampoco se puede volver a cobrar
   if v_huella is not null and exists (
        select 1 from public.recargas
-        where huella = v_huella and estado = 'aprobada') then
+        where huella = v_huella and (estado = 'aprobada' or revertida_en is not null)) then
     raise exception 'Esa misma foto ya la usaste antes';
   end if;
 
   if v_ref is not null and exists (
        select 1 from public.recargas
-        where lower(trim(referencia)) = lower(v_ref) and estado = 'aprobada') then
+        where lower(trim(referencia)) = lower(v_ref)
+          and (estado = 'aprobada' or revertida_en is not null)) then
     raise exception 'Ese comprobante ya se usó antes';
   end if;
 
@@ -2909,10 +2920,6 @@ begin
 
   if p_monto > 0 then
     perform public.cobrar_deudas(p_usuario);
-    if exists (select 1 from public.perfiles where id = p_usuario
-               and not coalesce(recarga_auto,false) and not coalesce(bloqueado_auto,false)) then
-      perform public.recalcular_tramo(p_usuario);
-    end if;
   end if;
 end $function$;
 
@@ -3076,12 +3083,15 @@ begin
     'vence_en', v_item.vence_en);
 end $function$;
 
+-- El cliente SOLO avisa. Marcar una cuenta como caída es del administrador
+-- (tumbar_cuenta o entregar_garantia): si el cliente pudiera, se repondría
+-- cuentas sin parar con reponer_mi_caida.
 CREATE OR REPLACE FUNCTION public.reportar_caida(p_item bigint, p_nota text DEFAULT NULL::text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
 declare
   v_uid uuid := auth.uid();
-  v_it record; v_url text; v_enlace text; v_dias int;
+  v_it record; v_url text; v_enlace text; v_dias int; v_aviso text;
 begin
   if v_uid is null then raise exception 'Entra a tu cuenta primero'; end if;
 
@@ -3105,7 +3115,18 @@ begin
       'mensaje', 'Ya teníamos tu reporte. La estamos reponiendo.');
   end if;
 
-  update inventario set estado = 'caida' where id = v_it.inventario_id;
+  v_aviso := '🔴 SE ME CAYÓ UNA CUENTA' || chr(10) ||
+    v_it.producto || ' · ' || coalesce(v_it.correo, 'sin correo') ||
+    coalesce(' · ' || v_it.extra, '') || chr(10);
+
+  -- un solo aviso por cuenta cada 24 horas
+  if exists (select 1 from mensajes
+              where usuario_id = v_uid and not de_admin
+                and starts_with(texto, v_aviso)
+                and creado_en > now() - interval '24 hours') then
+    return jsonb_build_object('ok', true, 'repetido', true,
+      'mensaje', 'Ya teníamos tu reporte. Lo estamos revisando.');
+  end if;
 
   v_dias := greatest(ceil(extract(epoch from (v_it.vence_en - now())) / 86400)::int, 0);
   v_url := nullif(trim(coalesce((select valor from ajustes where clave='url_panel'), '')), '');
@@ -3114,10 +3135,7 @@ begin
 
   insert into mensajes (usuario_id, de_admin, texto, leido_admin, leido_cliente)
   values (v_uid, false,
-    '🔴 SE ME CAYÓ UNA CUENTA' || chr(10) ||
-    v_it.producto || ' · ' || coalesce(v_it.correo, 'sin correo') ||
-    coalesce(' · ' || v_it.extra, '') || chr(10) ||
-    'Le quedan ' || v_dias || ' día(s)' ||
+    v_aviso || 'Le quedan ' || v_dias || ' día(s)' ||
     coalesce(chr(10) || 'Dice: ' || nullif(trim(p_nota), ''), '') ||
     coalesce(chr(10) || chr(10) || 'Arreglarla: ' || v_enlace, ''),
     false, true);
@@ -3225,34 +3243,45 @@ AS $function$
   order by count(i.id) filter (where i.estado = 'disponible') desc, pr.nombre;
 $function$;
 
+-- Si el cliente ya gastó parte del saldo, se le quita lo que quede y se anota
+-- cuánto faltó: el saldo nunca queda en negativo.
 CREATE OR REPLACE FUNCTION public.revertir_recarga(p_id bigint, p_motivo text DEFAULT NULL::text, p_quitar_permiso boolean DEFAULT false)
  RETURNS json LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
-declare r record;
+declare
+  r public.recargas%rowtype; v_quitado integer; v_falta integer;
+  v_motivo text := nullif(trim(coalesce(p_motivo,'')), '');
 begin
   if not public.soy_admin() then raise exception 'Solo el administrador'; end if;
   select * into r from public.recargas where id = p_id for update;
-  if r is null then raise exception 'No encuentro esa recarga'; end if;
+  if not found then raise exception 'No encuentro esa recarga'; end if;
   if r.revertida_en is not null then raise exception 'Esa recarga ya se revirtió'; end if;
   if r.estado <> 'aprobada' then raise exception 'Esa recarga no está aprobada'; end if;
 
-  update public.perfiles set saldo = saldo - r.monto where id = r.usuario_id;
+  select least(saldo, r.monto) into v_quitado
+    from public.perfiles where id = r.usuario_id for update;
+  v_falta := r.monto - v_quitado;
+
+  update public.perfiles set saldo = saldo - v_quitado where id = r.usuario_id;
   update public.recargas
      set estado = 'rechazada', revertida_en = now(), revisada = true,
-         nota_admin = nullif(trim(coalesce(p_motivo,'')),'')
+         nota_admin = nullif(concat_ws(' · ', v_motivo,
+           case when v_falta > 0 then 'Ya había gastado ' || v_falta end), '')
    where id = p_id;
 
-  insert into public.movimientos (usuario_id, tipo, monto, concepto)
-  values (r.usuario_id, 'ajuste', -r.monto,
-          'Recarga revertida' || case when p_motivo is not null then ' · ' || p_motivo else '' end);
+  if v_quitado > 0 then
+    insert into public.movimientos (usuario_id, tipo, monto, concepto)
+    values (r.usuario_id, 'ajuste', -v_quitado,
+            'Recarga revertida' || coalesce(' · ' || v_motivo, ''));
+  end if;
 
   if p_quitar_permiso then
     perform public.bloquear_auto(r.usuario_id,
-      'Recarga revertida por el administrador' || case when p_motivo is not null then ' · ' || p_motivo else '' end);
+      'Recarga revertida por el administrador' || coalesce(' · ' || v_motivo, ''));
     update public.perfiles set tope_recarga = null, tope_diario = null where id = r.usuario_id;
   end if;
 
-  return json_build_object('ok', true, 'monto', r.monto,
+  return json_build_object('ok', true, 'monto', r.monto, 'quitado', v_quitado, 'falta', v_falta,
     'saldo', (select saldo from public.perfiles where id = r.usuario_id),
     'permiso_quitado', p_quitar_permiso);
 end $function$;
@@ -3616,6 +3645,8 @@ grant execute on function public.estado_tienda()                     to anon, au
 grant execute on function public.tienda_abierta()                    to anon, authenticated;
 
 -- Con sesión (cada función comprueba por dentro si eres el dueño o el administrador)
+-- OJO: recarga_automatica y recalcular_tramo NO van en esta lista. No comprueban
+-- quién llama, así que solo las usan el servidor y otras funciones de la base.
 do $$
 declare f record;
 begin
@@ -3636,7 +3667,7 @@ begin
     'mis_portales_codigo','mis_prestamos','modulo_activo','montos_sugeridos','permitir_recarga_auto',
     'poner_promo','portales_admin','prestamo_express','prestar','prestar_admin','previa_cuenta_caida',
     'proveedor_de','proveedores_lista','puedo_prestamo_express','quien_vio_codigos','recalcular_todos',
-    'recalcular_tramo','recarga_automatica','recargar','recargas_automaticas','regalos_activos',
+    'recargar','recargas_automaticas','regalos_activos',
     'renovar_item','renovar_mi_pantalla','rentabilidad_productos','reponer_mi_caida','reportar_caida',
     'responder','resumen_contable','resumen_inventario','revertir_recarga','revisar_recarga',
     'tengo_codigos','top_compradores','transferir','tumbar_cuenta','url_tienda','zona'])

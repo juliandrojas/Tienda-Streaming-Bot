@@ -323,8 +323,10 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data, error } = await comoUsuario.rpc("recarga_automatica", {
-      p_monto: monto, p_metodo: metodo, p_referencia: identificador,
+    /* Abona el servidor, no el cliente: la base ya no acepta que un cliente
+       llame a esta función. El cliente es siempre el de la sesión comprobada. */
+    const { data, error } = await admin.rpc("recarga_automatica", {
+      p_usuario: user.id, p_monto: monto, p_metodo: metodo, p_referencia: identificador,
       p_comprobante: ruta, p_lectura: resumen, p_huella: huella
     });
 
