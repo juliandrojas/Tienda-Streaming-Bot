@@ -75,13 +75,27 @@ function sacarCodigo(texto: string) {
   return null;
 }
 
+const SITIOS = ["netflix.com", "disneyplus.com", "dssott.com"];
+
+/* Se mira a qué página lleva de verdad, no si el nombre aparece en el texto:
+   "https://malo.com/netflix.com" y "https://netflix.com@malo.com" no pasan. */
+function enlaceSeguro(crudo: string) {
+  try {
+    const u = new URL(crudo.replace(/&amp;/gi, "&"));
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+    if (!SITIOS.some(s => u.hostname === s || u.hostname.endsWith("." + s))) return null;
+    return /(travel|verify|update|household|hogar|confirm|code|primary-location)/i.test(u.pathname + u.search)
+      ? u.href : null;
+  } catch { return null; }
+}
+
 function sacarEnlace(texto: string, html: string) {
   const fuente = String(html || "") + "\n" + texto;
-  const todos = [...fuente.matchAll(/https?:\/\/[^\s"'<>)]+/gi)].map(m => m[0]);
-  const buenos = todos.filter(u =>
-    /netflix\.com|disneyplus\.com|dssott\.com/i.test(u) &&
-    /(travel|verify|update|household|hogar|confirm|code|primary-location)/i.test(u));
-  return buenos[0] || null;
+  for (const m of fuente.matchAll(/https:\/\/[^\s"'<>)]+/gi)) {
+    const bueno = enlaceSeguro(m[0]);
+    if (bueno) return bueno;
+  }
+  return null;
 }
 
 function plataformaDe(de: string, asunto: string) {

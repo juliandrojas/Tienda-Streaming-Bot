@@ -37,10 +37,10 @@ const [simulada, tablas] = sql(`select to_regclass('auth.users') is not null,
   (select count(*) from pg_tables where schemaname = 'public')`).split("|");
 
 if (simulada === "t") {
-  sql(instalador);
+  sql([leer("simular-llavero.sql"), instalador].join("\n"));
   console.log("Tienda actualizada en " + BASE + ". No se borraron datos.");
 } else if (tablas === "0") {
-  sql([leer("simular-supabase.sql"), instalador, leer("datos-inventados.sql")].join("\n"));
+  sql([leer("simular-supabase.sql"), leer("simular-llavero.sql"), instalador, leer("datos-inventados.sql")].join("\n"));
   console.log("Tienda cargada en " + BASE + " con datos inventados.");
 } else {
   throw new Error(BASE + " tiene tablas que no puso este programa. No cambié nada.");

@@ -10,6 +10,7 @@
 //   3. la fecha es la de hoy
 //   4. la hora está dentro de ajustes.ventana_minutos
 //   5. el pago va dirigido a ajustes.destinatario_esperado
+//   6. se ve el número de referencia (es lo que impide cobrarlo dos veces)
 //  Si algo no cuadra NO rechaza: lo deja en la cola manual del panel.
 // ============================================================
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -255,6 +256,7 @@ Deno.serve(async (req) => {
     const montosIguales = montos.length === VECES && new Set(montos).size === 1;
     const idsIguales = new Set(ids).size === 1;
     const identificador = idsIguales && ids[0] ? ids[0] : null;
+    const referenciaLegible = (identificador ?? "").replace(/[^A-Za-z0-9]/g, "").length >= 4;
     const vaAlCorrecto = buenas.length === VECES && buenas.every(l => l.va_al_correcto === true);
     const vaAOtro = buenas.length === VECES && buenas.every(l => l.va_al_correcto === false);
 
@@ -277,7 +279,7 @@ Deno.serve(async (req) => {
       buenas.every(l => l.confianza === "alta") &&
       buenas.every(l => l.es_de_hoy === true) &&
       buenas.every(l => l.fecha_visible === ahora.fecha) &&
-      dentroDeVentana && vaAlCorrecto && montosIguales && montos[0] === monto;
+      referenciaLegible && dentroDeVentana && vaAlCorrecto && montosIguales && montos[0] === monto;
 
     const resumen = {
       aprueba,
@@ -288,6 +290,7 @@ Deno.serve(async (req) => {
       identificador,
       ids_leidos: ids,
       ids_coinciden: idsIguales,
+      referencia_legible: referenciaLegible,
       va_al_correcto: vaAlCorrecto ? true : (vaAOtro ? false : null),
       destinatario_esperado: sinConfigurar ? null : destinatario,
       banco: buenas[0]?.banco ?? null,

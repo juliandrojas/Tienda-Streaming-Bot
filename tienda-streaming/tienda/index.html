@@ -2848,18 +2848,10 @@ $("#b-auth").onclick = async () => {
     }else{
       const { error } = await sb.auth.signInWithPassword({ email: correo, password: clave });
       if(error){
-        /* El servidor dice "contraseña incorrecta" aunque el correo ni exista,
-           y la gente se queda trancada jurando que su clave está bien.
-           Aquí se le dice la verdad y se le ayuda a encontrar su correo. */
-        const malaClave = /invalid login|credenciales|incorrect/i.test(error.message || "");
-        if(malaClave){
-          try{
-            const { data: hay } = await sb.rpc("existe_correo", { p_correo: correo });
-            if(hay === false){
-              ofrecerBuscarCorreo(correo);
-              return decir("Ese correo no está registrado. Revisa si lo escribiste bien.");
-            }
-          }catch(err){}
+        /* No se dice cuál de los dos falló: así nadie averigua quién tiene cuenta. */
+        if(/invalid login|credenciales|incorrect/i.test(error.message || "")){
+          ayudaConElCorreo();
+          return decir("El correo o la contraseña no coinciden. Revisa los dos.");
         }
         return decir(traducir(error.message));
       }
@@ -2958,34 +2950,21 @@ function marcarBarra(cual){
     b.classList.toggle("viva", b.dataset.p === marcado));
 }
 
-/* Ayuda a quien no se acuerda con cuál correo se registró: lo busca por
-   su teléfono y se lo muestra tapado, lo justo para reconocerlo. */
-function ofrecerBuscarCorreo(intentado){
+/* Ayuda a quien no se acuerda con cuál correo se registró. La tienda no lo
+   muestra: el administrador lo busca en su panel, después de saber quién es. */
+function ayudaConElCorreo(){
   if(document.getElementById("caja-buscar-correo")) return;
   const caja = document.createElement("div");
   caja.id = "caja-buscar-correo";
   caja.className = "aviso-correo";
+  const enlace = chatPorWhatsApp("Hola, no me acuerdo con cuál correo me registré en la tienda.");
   caja.innerHTML =
     "<p><b>¿No te acuerdas con cuál correo te registraste?</b><br>" +
-    "Escribe tu número de WhatsApp y te damos una pista.</p>" +
-    '<div class="canje">' +
-      '<input id="i-tel-busca" inputmode="tel" placeholder="Tu número">' +
-      '<button class="btn-rosa" id="b-tel-busca">Buscar</button>' +
-    "</div>" +
-    '<p id="pista-correo" class="sub"></p>';
+    (enlace
+      ? 'Escríbenos y te ayudamos.</p><a class="wa-aviso" target="_blank" rel="noopener" href="' + enlace + '">Escribir por WhatsApp</a>'
+      : "Escríbele a la tienda y te ayudamos.</p>");
   const donde = document.getElementById("i-clave");
   if(donde && donde.parentNode) donde.parentNode.insertBefore(caja, donde.nextSibling);
-
-  document.getElementById("b-tel-busca").onclick = async () => {
-    const p = document.getElementById("pista-correo");
-    const tel = document.getElementById("i-tel-busca").value;
-    p.textContent = "Buscando…";
-    const { data, error } = await sb.rpc("mi_correo_por_telefono", { p_telefono: tel });
-    if(error) return p.textContent = error.message;
-    p.innerHTML = data && data.ok
-      ? "Tu correo empieza así: <b>" + data.pista + "</b>"
-      : (data ? data.motivo : "No pude buscarlo");
-  };
 }
 
 
@@ -3901,10 +3880,23 @@ function diasHasta(f){
 })();
 
 /* ================= MIS COMPRAS ================= */
+/* Las claves están cifradas en la base: esta función las abre solo para quien
+   compró la cuenta y para el administrador. Completa cada cuenta de la lista. */
+async function abrirCuentas(cuentas){
+  const lista = cuentas.filter(c => c && c.id);
+  if(!lista.length) return null;
+  const { data, error } = await sb.rpc("abrir_cuentas", { p_ids: lista.map(c => c.id) });
+  if(error) return error;
+  const abiertas = {};
+  data.forEach(x => abiertas[x.id] = x);
+  lista.forEach(c => Object.assign(c, abiertas[c.id]));
+  return null;
+}
+
 async function cargarCompras(){
   const cont = $("#lista-compras");
   const { data, error } = await sb.from("pedidos")
-    .select("id,total,creado_en,pedido_items(id,precio,vence_en,productos(nombre,nota,precio),inventario(credenciales,correo,clave,extra,estado))")
+    .select("id,total,creado_en,pedido_items(id,precio,vence_en,productos(nombre,nota,precio),inventario(id,correo,extra,estado))")
     .eq("usuario_id", yo.id).order("creado_en", { ascending:false });
 
   /* Qué cuentas pueden sacar el código solas lo decide la base:
@@ -3916,6 +3908,8 @@ async function cargarCompras(){
   cont.classList.remove("cargando");
   if(error) return cont.innerHTML = '<p class="vacio">' + esc(error.message) + "</p>";
   if(!data?.length) return cont.innerHTML = '<p class="vacio">Todavía no has comprado nada.</p>';
+  const sinAbrir = await abrirCuentas(data.flatMap(p => p.pedido_items.map(it => it.inventario)));
+  if(sinAbrir) return cont.innerHTML = '<p class="vacio">No pude abrir tus cuentas: ' + esc(sinAbrir.message) + "</p>";
 
   const { data:reps } = await sb.from("reportes")
     .select("pedido_item_id,estado,respuesta,creado_en").order("creado_en", { ascending:false });
@@ -4110,14 +4104,14 @@ async function enviarReporte(bot){
       bot.disabled = false; bot.textContent = "Enviar reporte";
       return avisar("La imagen pesa demasiado (máximo 5 MB)", true);
     }
-    const ext = (archivo.name.split(".").pop() || "jpg").toLowerCase();
+    const ext = archivo.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
     const nombre = yo.id + "/" + Date.now() + "." + ext;
     const { error: errSubida } = await sb.storage.from("reportes").upload(nombre, archivo);
     if(errSubida){
       bot.disabled = false; bot.textContent = "Enviar reporte";
       return avisar("No pude subir la imagen: " + errSubida.message, true);
     }
-    ruta = sb.storage.from("reportes").getPublicUrl(nombre).data.publicUrl;
+    ruta = nombre;
   }
 
   const { error } = await sb.from("reportes").insert({

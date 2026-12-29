@@ -17,6 +17,8 @@ set check_function_bodies = off;
 
 create extension if not exists pg_net;
 create extension if not exists pg_cron;
+create extension if not exists supabase_vault;
+create extension if not exists pgcrypto with schema extensions;
 -- ============================================================
 --  TABLAS
 -- ============================================================
@@ -97,6 +99,8 @@ create table if not exists public.inventario (
   extra text,
   proveedor_id bigint references public.proveedores(id)
 );
+-- La clave y las credenciales se guardan cifradas (ver "CLAVES DE LAS CUENTAS").
+alter table public.inventario add column if not exists cifrada boolean not null default false;
 create index if not exists inventario_correo on public.inventario (correo);
 create index if not exists inventario_por_proveedor on public.inventario (proveedor_id);
 create index if not exists inventario_producto_id_estado_idx on public.inventario (producto_id, estado);
@@ -710,9 +714,9 @@ begin
              || (select nombre from productos where id = parte.producto_id) || E'\n'
              || case
                   when fila.correo is not null and fila.correo <> ''
-                    then 'Correo: ' || fila.correo || E'\n' || 'Contraseña: ' || coalesce(fila.clave,'')
+                    then 'Correo: ' || fila.correo || E'\n' || 'Contraseña: ' || coalesce(abrir_clave(fila.clave),'')
                          || case when coalesce(fila.extra,'') <> '' then E'\n' || 'Perfil: ' || fila.extra else '' end
-                  else coalesce(fila.credenciales,'')
+                  else coalesce(abrir_clave(fila.credenciales),'')
                 end;
 
     update inventario set estado = 'usado_combo' where id = fila.id;
@@ -947,7 +951,7 @@ CREATE OR REPLACE FUNCTION public.buscar_compras(p_texto text)
  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
   select
-    i.id, pr.nombre, i.correo, i.clave, i.extra, i.estado,
+    i.id, pr.nombre, i.correo, abrir_clave(i.clave), i.extra, i.estado,
     pe.nombre, pe.email, pe.telefono,
     i.vendido_en, pi.vence_en
   from inventario i
@@ -958,8 +962,8 @@ AS $function$
     and length(coalesce(p_texto,'')) >= 3
     and (
       i.correo      ilike '%'||p_texto||'%' or
-      i.clave       ilike '%'||p_texto||'%' or
-      i.credenciales ilike '%'||p_texto||'%' or
+      abrir_clave(i.clave) ilike '%'||p_texto||'%' or
+      abrir_clave(i.credenciales) ilike '%'||p_texto||'%' or
       i.extra       ilike '%'||p_texto||'%' or
       pe.nombre     ilike '%'||p_texto||'%' or
       pe.email      ilike '%'||p_texto||'%' or
@@ -986,7 +990,7 @@ CREATE OR REPLACE FUNCTION public.buscar_en_inventario(p_texto text)
  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
   with q as (select '%' || trim(coalesce(p_texto,'')) || '%' as t)
-  select i.id, pr.nombre, i.correo, i.clave, i.extra,
+  select i.id, pr.nombre, i.correo, abrir_clave(i.clave), i.extra,
          i.estado, i.creado_en, pv.nombre,
          coalesce(nullif(trim(pf.nombre),''), split_part(pf.email,'@',1)),
          pf.email, pf.telefono,
@@ -1003,7 +1007,7 @@ AS $function$
   cross join q
   where exists (select 1 from public.admins a where a.id = auth.uid())
     and trim(coalesce(p_texto,'')) <> ''
-    and (i.correo ilike q.t or i.clave ilike q.t or i.extra ilike q.t
+    and (i.correo ilike q.t or abrir_clave(i.clave) ilike q.t or i.extra ilike q.t
          or pr.nombre ilike q.t or pf.email ilike q.t or pf.nombre ilike q.t
          or pf.telefono ilike q.t)
   order by i.creado_en desc
@@ -1058,6 +1062,7 @@ begin
 
   select * into v_inv from inventario where id = p_inventario for update;
   if v_inv is null then raise exception 'Esa cuenta no existe'; end if;
+  v_inv.clave := abrir_clave(v_inv.clave);
 
   v_correo := coalesce(nullif(lower(trim(p_correo)), ''), v_inv.correo);
   v_clave  := coalesce(nullif(trim(p_clave), ''), v_inv.clave);
@@ -1292,7 +1297,7 @@ begin
           'opciones', (
             select coalesce(jsonb_agg(jsonb_build_object(
               'inv_id', i.id,
-              'texto', coalesce(i.correo, left(i.credenciales, 40))
+              'texto', coalesce(i.correo, left(abrir_clave(i.credenciales), 40))
                        || case when i.extra is not null and i.extra <> '' then ' · ' || i.extra else '' end
             ) order by i.id), '[]'::jsonb)
             from inventario i
@@ -1425,7 +1430,7 @@ AS $function$
   select
     pi.id, pi.pedido_id, pr.nombre, pr.tipo, pe.creado_en, pi.vence_en,
     coalesce(inv.estado, 'sin inventario'),
-    inv.correo, inv.clave, inv.extra, pi.inventario_id,
+    inv.correo, abrir_clave(inv.clave), inv.extra, pi.inventario_id,
     (select count(*) from public.inventario d
       where d.producto_id = pi.producto_id and d.estado = 'disponible'),
     (select count(*) from public.garantias g where g.item_id = pi.id)
@@ -1517,6 +1522,60 @@ end $function$;
 
 -- Se dispara cuando alguien se registra. El PRIMER usuario que se registra
 -- queda como administrador de la tienda (así el comprador no toca SQL).
+-- ---------- claves de las cuentas ----------
+CREATE OR REPLACE FUNCTION public.llave_claves()
+ RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+declare v text;
+begin
+  select decrypted_secret into v from vault.decrypted_secrets where name = 'tienda_llave_claves';
+  if v is null then raise exception 'Falta la llave de las claves de las cuentas'; end if;
+  return v;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.cerrar_clave(p_texto text)
+ RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+  select case when p_texto is null then null
+    else encode(pgp_sym_encrypt(p_texto, public.llave_claves(), 'cipher-algo=aes256, s2k-mode=1'), 'base64') end
+$function$;
+
+CREATE OR REPLACE FUNCTION public.abrir_clave(p_texto text)
+ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+  select case when p_texto is null then null
+    else pgp_sym_decrypt(decode(p_texto, 'base64'), public.llave_claves()) end
+$function$;
+
+-- Todo lo que entra al inventario queda cifrado, venga de donde venga.
+CREATE OR REPLACE FUNCTION public.cifrar_cuenta()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+declare v_todo boolean := tg_op = 'INSERT';
+begin
+  if not v_todo then v_todo := not old.cifrada; end if;
+  if v_todo or new.clave is distinct from old.clave then
+    new.clave := public.cerrar_clave(new.clave);
+  end if;
+  if v_todo or new.credenciales is distinct from old.credenciales then
+    new.credenciales := public.cerrar_clave(new.credenciales);
+  end if;
+  new.cifrada := true;
+  return new;
+end $function$;
+
+-- Lo que llaman la tienda y el panel: cada quien abre solo lo que compró;
+-- el administrador, todo.
+CREATE OR REPLACE FUNCTION public.abrir_cuentas(p_ids bigint[])
+ RETURNS TABLE(id bigint, clave text, credenciales text)
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+  select i.id, abrir_clave(i.clave), abrir_clave(i.credenciales)
+  from public.inventario i
+  where i.id = any (p_ids)
+    and (i.vendido_a = auth.uid() or public.soy_admin())
+$function$;
+
 CREATE OR REPLACE FUNCTION public.crear_perfil()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
@@ -1596,7 +1655,7 @@ CREATE OR REPLACE FUNCTION public.cuentas_libres(p_producto bigint DEFAULT NULL:
  RETURNS TABLE(inventario_id bigint, producto_id bigint, producto text, correo text, clave text, extra text)
  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
-  select i.id, i.producto_id, pr.nombre, i.correo, i.clave, i.extra
+  select i.id, i.producto_id, pr.nombre, i.correo, abrir_clave(i.clave), i.extra
   from inventario i join productos pr on pr.id = i.producto_id
   where exists (select 1 from admins a where a.id = auth.uid())
     and i.estado = 'disponible'
@@ -1836,7 +1895,7 @@ begin
     'ok', true,
     'producto', v_producto,
     'correo',  v_nuevo.correo,
-    'clave',   v_nuevo.clave,
+    'clave',   abrir_clave(v_nuevo.clave),
     'extra',   v_nuevo.extra,
     'vence_en', v_item.vence_en,
     'quedan', (select count(*) from public.inventario
@@ -1863,15 +1922,8 @@ begin
   raise exception '%', 'La tienda está cerrada' || coalesce('. ' || v_msg, '');
 end $function$;
 
-CREATE OR REPLACE FUNCTION public.existe_correo(p_correo text)
- RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path TO 'public'
-AS $function$
-  select exists (
-    select 1 from auth.users
-     where lower(email) = lower(trim(coalesce(p_correo,'')))
-       and deleted_at is null
-  );
-$function$;
+-- Se quitó: cualquiera, sin cuenta, podía averiguar datos de los clientes.
+drop function if exists public.existe_correo(text);
 
 CREATE OR REPLACE FUNCTION public.ficha_por_compra()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
@@ -2217,37 +2269,8 @@ begin
 end $function$;
 
 -- "Olvidé con qué correo me registré": da una pista del correo a partir del teléfono.
-CREATE OR REPLACE FUNCTION public.mi_correo_por_telefono(p_telefono text)
- RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
-AS $function$
-declare v_tel text := regexp_replace(coalesce(p_telefono,''), '\D', '', 'g');
-        v_mail text; v_n int; v_usuario text; v_dom text;
-begin
-  if length(v_tel) < 7 then
-    return jsonb_build_object('ok', false, 'motivo', 'Escribe tu número completo');
-  end if;
-  v_tel := right(v_tel, 10);
-
-  select count(*), min(email) into v_n, v_mail
-  from perfiles
-  where right(regexp_replace(coalesce(telefono,''), '\D', '', 'g'), 10) = v_tel;
-
-  if v_n = 0 then
-    return jsonb_build_object('ok', false,
-      'motivo', 'No encuentro ninguna cuenta con ese número. Escríbenos por WhatsApp.');
-  end if;
-  if v_n > 1 then
-    return jsonb_build_object('ok', false,
-      'motivo', 'Hay varias cuentas con ese número. Escríbenos por WhatsApp.');
-  end if;
-
-  v_usuario := split_part(v_mail, '@', 1);
-  v_dom := split_part(v_mail, '@', 2);
-
-  return jsonb_build_object('ok', true,
-    'pista', left(v_usuario, 3) || repeat('•', greatest(length(v_usuario) - 4, 2))
-             || right(v_usuario, 1) || '@' || v_dom);
-end $function$;
+-- Se quitó: cualquiera, sin cuenta, podía averiguar datos de los clientes.
+drop function if exists public.mi_correo_por_telefono(text);
 
 CREATE OR REPLACE FUNCTION public.mirar_si_es_sospechoso()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
@@ -2617,7 +2640,7 @@ AS $function$
   left join perfiles pe on pe.id = i.vendido_a
   where exists (select 1 from admins a where a.id = auth.uid())
     and lower(trim(i.correo)) = lower(trim(p_correo))
-    and (p_clave is null or trim(p_clave) = '' or trim(i.clave) = trim(p_clave))
+    and (p_clave is null or trim(p_clave) = '' or trim(abrir_clave(i.clave)) = trim(p_clave))
     and i.estado <> 'caida'
   order by i.estado, i.id;
 $function$;
@@ -2855,7 +2878,8 @@ CREATE OR REPLACE FUNCTION public.recarga_automatica(p_usuario uuid, p_monto int
 AS $function$
 declare
   v_perfil record; v_hoy integer; v_id bigint;
-  v_ref text := nullif(trim(coalesce(p_referencia,'')), '');
+  -- solo letras y números: "M-12 345" y "m12.345" son el mismo comprobante
+  v_ref text := upper(regexp_replace(coalesce(p_referencia,''), '[^A-Za-z0-9]', '', 'g'));
   v_huella text := nullif(trim(coalesce(p_huella,'')), '');
   v_minimo integer := coalesce((select nullif(valor,'')::int from public.ajustes where clave='recarga_minima'), 1000);
 begin
@@ -2874,8 +2898,9 @@ begin
     raise exception 'Tu tope por recarga es %', v_perfil.tope_recarga;
   end if;
 
-  if v_ref is null and v_huella is null then
-    raise exception 'No pude identificar el comprobante';
+  -- La huella cambia con solo recortar la foto: sin referencia no se abona solo.
+  if length(v_ref) < 4 then
+    raise exception 'No se ve el número de referencia del comprobante. Te lo abonamos apenas lo revisemos.';
   end if;
 
   -- lo que se echó atrás tampoco se puede volver a cobrar
@@ -2885,9 +2910,9 @@ begin
     raise exception 'Esa misma foto ya la usaste antes';
   end if;
 
-  if v_ref is not null and exists (
+  if exists (
        select 1 from public.recargas
-        where lower(trim(referencia)) = lower(v_ref)
+        where upper(regexp_replace(referencia, '[^A-Za-z0-9]', '', 'g')) = v_ref
           and (estado = 'aprobada' or revertida_en is not null)) then
     raise exception 'Ese comprobante ya se usó antes';
   end if;
@@ -2917,7 +2942,7 @@ begin
   insert into public.movimientos (usuario_id, tipo, monto, concepto)
   values (v_perfil.id, 'recarga', p_monto,
           'Recarga inmediata · ' || coalesce(p_metodo,'') ||
-          coalesce(' · ref ' || v_ref, ''));
+          ' · ref ' || v_ref);
   perform public.cobrar_deudas(v_perfil.id);
 
   return json_build_object('ok', true, 'recarga_id', v_id, 'monto', p_monto,
@@ -3010,10 +3035,10 @@ end $function$;
 CREATE OR REPLACE FUNCTION public.renovar_mi_pantalla(p_item bigint)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
-declare v_uid uuid := auth.uid(); v_precio integer; v_nombre text; v_saldo integer; v_nueva timestamptz;
+declare v_uid uuid := auth.uid(); v_precio integer; v_nombre text; v_saldo integer; v_nueva timestamptz; v_dias integer;
 begin
   perform public.exigir_tienda_abierta();
-  select pr.precio, pr.nombre into v_precio, v_nombre
+  select pr.precio, pr.nombre, coalesce(pr.dias, 30) into v_precio, v_nombre, v_dias
     from public.pedido_items pi
     join public.pedidos p on p.id = pi.pedido_id
     join public.productos pr on pr.id = pi.producto_id
@@ -3025,7 +3050,7 @@ begin
   insert into public.movimientos (usuario_id, tipo, monto, concepto)
     values (v_uid, 'compra', -v_precio, 'Renovación de ' || v_nombre);
   update public.pedido_items
-     set vence_en = greatest(coalesce(vence_en, now()), now()) + interval '30 days'
+     set vence_en = greatest(coalesce(vence_en, now()), now()) + make_interval(days => v_dias)
    where id = p_item returning vence_en into v_nueva;
   return jsonb_build_object('vence_en', v_nueva, 'precio', v_precio, 'nombre', v_nombre);
 end $function$;
@@ -3100,7 +3125,7 @@ begin
      'autoservicio: cuenta caída', null);
 
   return json_build_object('ok', true, 'producto', v_producto,
-    'correo', v_nuevo.correo, 'clave', v_nuevo.clave, 'extra', v_nuevo.extra,
+    'correo', v_nuevo.correo, 'clave', abrir_clave(v_nuevo.clave), 'extra', v_nuevo.extra,
     'vence_en', v_item.vence_en);
 end $function$;
 
@@ -3117,7 +3142,7 @@ begin
   if v_uid is null then raise exception 'Entra a tu cuenta primero'; end if;
 
   select pi.id, pi.vence_en, pi.inventario_id, pr.nombre as producto,
-         i.correo, i.clave, i.extra, i.estado,
+         i.correo, i.extra, i.estado,
          coalesce(nullif(trim(pf.nombre),''), split_part(pf.email,'@',1)) as cliente
     into v_it
   from pedido_items pi
@@ -3420,7 +3445,7 @@ begin
   with objetivo as (
     select id from inventario
     where lower(trim(correo)) = lower(trim(p_correo))
-      and (p_clave is null or trim(p_clave) = '' or trim(clave) = trim(p_clave))
+      and (p_clave is null or trim(p_clave) = '' or trim(abrir_clave(clave)) = trim(p_clave))
       and estado = 'disponible'
   ), fuera as (
     delete from inventario where id in (select id from objetivo) returning 1
@@ -3430,7 +3455,7 @@ begin
   update inventario
   set estado = 'caida'
   where lower(trim(correo)) = lower(trim(p_correo))
-    and (p_clave is null or trim(p_clave) = '' or trim(clave) = trim(p_clave))
+    and (p_clave is null or trim(p_clave) = '' or trim(abrir_clave(clave)) = trim(p_clave))
     and estado = 'vendido';
   get diagnostics v_marcados = row_count;
 
@@ -3522,8 +3547,11 @@ grant select, insert, update, delete on public.portales_codigo    to authenticat
 grant select, insert, update, delete on public.productos          to authenticated;
 grant select, insert, update, delete on public.promos             to authenticated;
 grant select, insert, update, delete on public.proveedores        to authenticated;
-grant select, insert, update, delete on public.recargas           to authenticated;
-grant select, insert, update         on public.reportes           to authenticated;
+-- el cliente solo escribe lo suyo: ni la lectura, ni la huella, ni el estado final
+grant select, update, delete         on public.recargas           to authenticated;
+grant insert (usuario_id, monto, metodo, referencia, estado) on public.recargas to authenticated;
+grant select, update                 on public.reportes           to authenticated;
+grant insert (usuario_id, pedido_item_id, mensaje, imagen) on public.reportes to authenticated;
 grant select, insert, update, delete on public.ruleta_premios     to authenticated;
 grant select, insert, update, delete on public.ruleta_tiradas     to authenticated;
 grant select, insert, update, delete on public.solicitudes_codigos to authenticated;
@@ -3618,7 +3646,10 @@ drop policy if exists "pedir recarga" on public.recargas;
 create policy "pedir recarga" on public.recargas for insert to authenticated with check (usuario_id = auth.uid() and estado = 'pendiente' and public.tienda_abierta());
 
 drop policy if exists "crear reporte" on public.reportes;
-create policy "crear reporte" on public.reportes for insert to authenticated with check (usuario_id = auth.uid());
+-- imagen es la ruta de una captura subida por la misma persona, nunca un enlace
+create policy "crear reporte" on public.reportes for insert to authenticated
+  with check (usuario_id = auth.uid()
+              and (imagen is null or imagen ~ ('^' || auth.uid()::text || '/[A-Za-z0-9_-]+\.[A-Za-z0-9]+$')));
 drop policy if exists "responder reporte" on public.reportes;
 create policy "responder reporte" on public.reportes for update to authenticated using (public.soy_admin()) with check (public.soy_admin());
 drop policy if exists "ver reportes" on public.reportes;
@@ -3657,11 +3688,13 @@ end $$;
 
 -- Ni siquiera el servidor nombra administradores: solo el SQL Editor.
 revoke all on function public.hacer_admin(text) from service_role;
+-- La llave de las claves solo la usan otras funciones de la base.
+revoke all on function public.llave_claves()     from service_role;
+revoke all on function public.cerrar_clave(text) from service_role;
+revoke all on function public.abrir_clave(text)  from service_role;
 
 -- Se pueden usar SIN haber entrado (portada y registro)
 grant execute on function public.marca_publica()                     to anon, authenticated;
-grant execute on function public.existe_correo(text)                 to anon, authenticated;
-grant execute on function public.mi_correo_por_telefono(text)        to anon, authenticated;
 grant execute on function public.puedo_registrarme(text, text)       to anon, authenticated;
 grant execute on function public.soy_admin()                         to anon, authenticated;
 grant execute on function public.stock_disponible()                  to anon, authenticated;
@@ -3669,7 +3702,7 @@ grant execute on function public.estado_tienda()                     to anon, au
 grant execute on function public.tienda_abierta()                    to anon, authenticated;
 
 -- Con sesión (cada función comprueba por dentro si eres el dueño o el administrador)
--- OJO: recarga_automatica y recalcular_tramo NO van en esta lista. No comprueban
+-- OJO: recarga_automatica, recalcular_tramo y costo_de_pantalla NO van en esta lista. No comprueban
 -- quién llama, así que solo las usan el servidor y otras funciones de la base.
 do $$
 declare f record;
@@ -3677,12 +3710,12 @@ begin
   for f in select p.oid::regprocedure as firma
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.proname = any (array[
-    'abrir_cerrar_tienda','alertas_robo','anular_regalo','aprobar_recarga','armar_combo',
+    'abrir_cerrar_tienda','abrir_cuentas','alertas_robo','anular_regalo','aprobar_recarga','armar_combo',
     'asignar_cuenta','asignar_cuenta_manual','asignar_proveedor','bloqueados','bloquear_cliente',
     'borrar_disponibles','borrar_una','buscar_compras','buscar_cuenta','buscar_en_inventario',
     'buzon_correos','caidas_pendientes','cambiar_datos_cuenta','canjear_codigo','canjear_regalo',
     'cerrar_alerta','cerrar_promos_vencidas','combos_para_armar','comprar','comprar_ficha','comprar_giro',
-    'compras_del_cliente','confirmar_mayor_edad','conversaciones','cortar_promo','costo_de_pantalla',
+    'compras_del_cliente','confirmar_mayor_edad','conversaciones','cortar_promo',
     'crear_carrera','crear_regalo','cuentas_libres','cuentas_por_producto','dar_fichas','dar_giros',
     'desbloquear_auto','descuento_por_monto','deuda_actual','deudas_abiertas','entrar_carrera',
     'entregar_garantia','girar','guardar_interes','guardar_proveedor','guardar_url_tienda',
@@ -3706,8 +3739,12 @@ values ('comprobantes', 'comprobantes', false, 6291456, array['image/jpeg','imag
 on conflict (id) do nothing;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('reportes', 'reportes', true, 5242880, array['image/jpeg','image/png','image/webp','image/gif'])
-on conflict (id) do nothing;
+values ('reportes', 'reportes', false, 5242880, array['image/jpeg','image/png','image/webp','image/gif'])
+on conflict (id) do update set public = false;
+-- Los reportes viejos guardaban el enlace público: se deja solo la ruta.
+update public.reportes
+   set imagen = regexp_replace(imagen, '^https?://[^/]+/storage/v1/object/public/reportes/', '')
+ where imagen ~ '^https?://[^/]+/storage/v1/object/public/reportes/';
 
 -- Logo, portada, mascota y música de la tienda (los sube el administrador desde el panel)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -3728,6 +3765,10 @@ drop policy if exists "sube la captura de su reporte" on storage.objects;
 create policy "sube la captura de su reporte" on storage.objects for insert to authenticated
   with check (bucket_id = 'reportes' and (storage.foldername(name))[1] = auth.uid()::text);
 
+drop policy if exists "ve la captura de su reporte" on storage.objects;
+create policy "ve la captura de su reporte" on storage.objects for select to authenticated
+  using (bucket_id = 'reportes' and ((storage.foldername(name))[1] = auth.uid()::text or public.soy_admin()));
+
 drop policy if exists "el admin sube la marca" on storage.objects;
 create policy "el admin sube la marca" on storage.objects for insert to authenticated
   with check (bucket_id = 'marca' and public.soy_admin());
@@ -3737,6 +3778,38 @@ create policy "el admin cambia la marca" on storage.objects for update to authen
 drop policy if exists "el admin borra la marca" on storage.objects;
 create policy "el admin borra la marca" on storage.objects for delete to authenticated
   using (bucket_id = 'marca' and public.soy_admin());
+-- ============================================================
+--  CLAVES DE LAS CUENTAS
+--  Se guardan cifradas. La llave vive en el llavero de Supabase
+--  (Vault), aparte de las tablas: una copia de la base no sirve
+--  para entrar a las cuentas. Guarda la llave (paso 9 de la guía):
+--  sin ella tampoco tú podrías abrirlas en otro proyecto.
+-- ============================================================
+do $$ begin
+  if not exists (select 1 from vault.decrypted_secrets where name = 'tienda_llave_claves') then
+    if exists (select 1 from public.inventario where cifrada) then
+      raise exception 'Falta la llave de las claves de las cuentas. Ponla antes de seguir: mira "Pasar la tienda a otro proyecto" en la guía de instalación.';
+    end if;
+    perform vault.create_secret(
+      replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+      'tienda_llave_claves', 'Abre las claves de las cuentas de la tienda. No la borres.');
+  end if;
+end $$;
+
+-- Si la llave no es la de estas cuentas, se detiene aquí sin tocar nada.
+do $$ begin
+  perform public.abrir_clave(credenciales) from public.inventario where cifrada limit 1;
+exception when others then
+  raise exception 'La llave de las claves de las cuentas no es la correcta para esta base. Mira "Pasar la tienda a otro proyecto" en la guía de instalación.';
+end $$;
+
+drop trigger if exists al_guardar_cuenta on public.inventario;
+create trigger al_guardar_cuenta before insert or update on public.inventario
+  for each row execute function public.cifrar_cuenta();
+
+-- Lo que ya estaba guardado sin cifrar
+update public.inventario set cifrada = true where not cifrada;
+
 -- ============================================================
 --  DISPARADORES (cosas que pasan solas)
 -- ============================================================

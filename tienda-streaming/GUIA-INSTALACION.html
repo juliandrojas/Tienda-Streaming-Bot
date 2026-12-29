@@ -215,6 +215,15 @@ Un producto apagado desaparece de la tienda sin borrarse.</p>
 <p>Sube las cuentas de cada producto, una por renglón (correo y clave, y el perfil si es pantalla).
 La tienda las entrega sola, en orden de llegada, cuando alguien compra.</p>
 
+<h3>Guarda la llave de las claves</h3>
+<p>Las claves de las cuentas que vendes se guardan cifradas: si alguien se roba una copia de tu base, no puede leerlas.
+La llave que las abre vive aparte, en el llavero de Supabase (<i>Vault</i>). Para verla, corre esto en <span class="menu">SQL Editor</span>:</p>
+<pre>select decrypted_secret from vault.decrypted_secrets
+where name = 'tienda_llave_claves';</pre>
+<div class="caja ojo"><b>Importante:</b> guárdala en tu gestor de contraseñas, no junto a las copias de la base.
+Si un día pasas la tienda a otro proyecto y no la tienes, nadie podrá abrir esas claves, tampoco tú.
+El perfil o PIN de cada pantalla y el correo no van cifrados.</div>
+
 <h3>Lo de todos los días</h3>
 <ul>
   <li><b>Recargas:</b> cuando un cliente avisa que pagó, verificas en tu banco y apruebas. El saldo le entra al instante. Aquí también está el botón para <b>cerrar la tienda</b> por un tiempo.</li>
@@ -262,6 +271,22 @@ update public.perfiles set es_admin = false where id in (select id from quitado)
 
 <details><summary>El instalador dio un error</summary>
 <p>Copia el mensaje de error tal cual. Lo más común es haber pegado solo una parte del archivo: vuelve a copiar <b>todo</b> <code>instalar.sql</code> y córrelo otra vez (no daña nada).</p></details>
+
+<details><summary>Actualizar una tienda que ya está funcionando</summary>
+<p>Actualiza todo el mismo día, porque las partes nuevas no funcionan con las viejas:</p>
+<ol>
+  <li>Cierra la tienda por un rato desde <span class="menu">Recargas</span>.</li>
+  <li>Corre el nuevo <code>instalar.sql</code> completo. No borra datos, y cifra las claves que ya tenías.</li>
+  <li>Si usas las funciones <code>leer-comprobante</code> o <code>entro-correo</code>, reemplázalas por las nuevas.</li>
+  <li>Pega tu dirección y tu llave pública en la tienda y el panel nuevos (paso 6) y publícalos.</li>
+  <li>Guarda la llave de las claves (paso 9), revisa que "Mis compras" muestre bien una cuenta y abre la tienda.</li>
+</ol></details>
+
+<details><summary>Pasar la tienda a otro proyecto (o "La llave de las claves…" no es la correcta)</summary>
+<p>En el proyecto nuevo, <b>antes</b> de correr <code>instalar.sql</code>, pon la llave que guardaste en el paso 9:</p>
+<pre>select vault.create_secret('PEGA_AQUI_TU_LLAVE', 'tienda_llave_claves');</pre>
+<p>Después corre <code>instalar.sql</code> y trae tus datos. Si el instalador dice que falta la llave o que no es la correcta,
+se detuvo para no dañar nada: las claves siguen ahí, solo hay que poner la llave de siempre.</p></details>
 
 <details><summary>El botón "Clave" del panel dice "Failed to fetch"</summary>
 <p>La función <code>cambiar-clave</code> no está instalada, tiene otro nombre, o le falta apagar <i>Verify JWT</i> (paso 10).</p></details>

@@ -39,15 +39,15 @@ function puertoLibre() {
   });
 }
 
-/* instalar.sql tal cual, sin las dos extensiones que solo existen en Supabase
-   (las reemplaza simular-supabase.sql). Si cambian esas líneas, avisa. */
+/* instalar.sql tal cual, sin las tres extensiones que solo existen en Supabase
+   (las reemplazan simular-supabase.sql y simular-llavero.sql). Si cambian esas líneas, avisa. */
 export function prepararInstalador(sql) {
   let quitadas = 0;
-  const listo = sql.replace(/^create extension if not exists (pg_net|pg_cron);\r?$/gm, () => {
+  const listo = sql.replace(/^create extension if not exists (pg_net|pg_cron|supabase_vault);\r?$/gm, () => {
     quitadas++;
     return "";
   });
-  if (quitadas !== 2) throw new Error("Esperaba quitar 2 extensiones de instalar.sql y quité " + quitadas);
+  if (quitadas !== 3) throw new Error("Esperaba quitar 3 extensiones de instalar.sql y quité " + quitadas);
   return listo;
 }
 
@@ -192,6 +192,7 @@ export async function encenderLaboratorio() {
     await sql("plantilla", readFileSync(join(AQUI, "simular-roles.sql"), "utf8"));
     await sql("plantilla", `alter role postgres password ${texto(clave)}`);
     await sql("plantilla", readFileSync(join(AQUI, "simular-supabase.sql"), "utf8"), "postgres");
+    await sql("plantilla", readFileSync(join(AQUI, "simular-llavero.sql"), "utf8"), "postgres");
     await abrirTienda("plantilla").instalar();
   } catch (error) {
     try { apagar(); } catch { /* se muestra el primer error, que es el que importa */ }

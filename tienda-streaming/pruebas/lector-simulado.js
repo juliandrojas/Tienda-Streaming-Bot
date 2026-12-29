@@ -1,12 +1,25 @@
-// Ejecuta funciones/leer-comprobante/index.ts tal cual, contra el laboratorio.
-// Solo se simulan la IA, la sesión y la foto: nada sale a internet.
+// Ejecuta las funciones de Supabase (el lector y el buzón) tal cual, contra el
+// laboratorio. Solo se simulan la IA, la sesión y la foto: nada sale a internet.
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 
-const FUENTE = readFileSync(
-  join(import.meta.dirname, "..", "funciones", "leer-comprobante", "index.ts"), "utf8");
-const CODIGO = stripTypeScriptTypes(FUENTE.replace(/^import .*$/gm, ""));
+const codigoDe = funcion => stripTypeScriptTypes(readFileSync(
+  join(import.meta.dirname, "..", "funciones", funcion, "index.ts"), "utf8").replace(/^import .*$/gm, ""));
+const LECTOR = codigoDe("leer-comprobante");
+const BUZON = codigoDe("entro-correo");
+
+/* Enciende una función y devuelve lo que atiende sus llamadas */
+function encender(codigo, createClient, fetch) {
+  let atender;
+  const Deno = {
+    env: { get: k => ({ ANTHROPIC_API_KEY: "falsa", SUPABASE_URL: "http://laboratorio",
+      SUPABASE_ANON_KEY: "publica", SUPABASE_SERVICE_ROLE_KEY: "servidor" })[k] },
+    serve: f => { atender = f; }
+  };
+  new Function("Deno", "createClient", "fetch", codigo)(Deno, createClient, fetch);
+  return atender;
+}
 
 const literal = v => v == null ? "null"
   : typeof v === "number" ? String(v)
@@ -60,20 +73,23 @@ export function comprobanteBueno(monto, cambios = {}) {
 
 /** La persona sube una foto y la tienda llama al lector. */
 export async function usarLector(t, persona, { monto, foto = "foto-1", lee = comprobanteBueno(monto), cuerpo = {} }) {
-  let atender;
-  const Deno = {
-    env: { get: k => ({ ANTHROPIC_API_KEY: "falsa", SUPABASE_URL: "http://laboratorio",
-      SUPABASE_ANON_KEY: "publica", SUPABASE_SERVICE_ROLE_KEY: "servidor" })[k] },
-    serve: f => { atender = f; }
-  };
   const createClient = (_url, llave) => clienteFalso(
     llave === "servidor" ? t.servidor : consulta => t.como(persona, consulta), persona, foto);
   const fetch = async () => Response.json({ content: [{ type: "text", text: JSON.stringify(lee) }] });
-  new Function("Deno", "createClient", "fetch", CODIGO)(Deno, createClient, fetch);
+  const atender = encender(LECTOR, createClient, fetch);
 
   const r = await atender(new Request("http://laboratorio/leer-comprobante", {
     method: "POST", headers: { Authorization: "Bearer falso" },
     body: JSON.stringify({ monto, metodo: "Nequi", ruta: persona.id + "/foto.jpg", ...cuerpo })
+  }));
+  return r.json();
+}
+
+/** Llega un correo al buzón de códigos. */
+export async function llegaCorreo(t, llave, correo) {
+  const atender = encender(BUZON, () => clienteFalso(t.servidor), null);
+  const r = await atender(new Request("http://laboratorio/entro-correo", {
+    method: "POST", headers: { "x-llave": llave }, body: JSON.stringify(correo)
   }));
   return r.json();
 }

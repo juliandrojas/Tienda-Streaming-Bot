@@ -309,20 +309,8 @@ function pagina(cual) {
   cambiar('"PEGA_AQUI_LA_URL_DE_TU_PROYECTO"', JSON.stringify(ORIGEN));
   cambiar('"PEGA_AQUI_LA_LLAVE_PUBLICA"', JSON.stringify(LLAVE_PUBLICA));
   cambiar(String.raw`/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL)`, "true");
-  if (cual === "panel") {
-    // Aquí se usa la copia que ya trae la tienda, para no depender de internet.
-    cambiar('import { createClient } from "https://esm.sh/@supabase/supabase-js@2";', "const { createClient } = window.supabase;");
-    const i = h.lastIndexOf('<script type="module">', h.indexOf("const { createClient } = window.supabase;"));
-    h = h.slice(0, i) + '<script src="/supabase-js.js"></script>\n' + h.slice(i);
-  }
   return h;
 }
-function copiaDeSupabase() {
-  const h = readFileSync(join(PAGINAS, "tienda", "index.html"), "utf8");
-  const fin = h.lastIndexOf("</script>", h.indexOf("const { createClient } = window.supabase;"));
-  return h.slice(h.indexOf(">", h.lastIndexOf("<script", fin)) + 1, fin);
-}
-
 async function atender(pedido) {
   const url = new URL(pedido.url, ORIGEN), metodo = pedido.method;
   const partes = decodeURIComponent(url.pathname).split("/").filter(Boolean);
@@ -347,7 +335,6 @@ async function atender(pedido) {
   }
   if (metodo !== "GET") throw new Rechazo(405, "Método no disponible");
   if (!partes.length) return { ir: "/tienda/" };
-  if (zona === "supabase-js.js") return { archivo: copiaDeSupabase(), tipo: TIPOS[".js"] };
   if (zona !== "tienda" && zona !== "panel") throw new Rechazo(404, "No existe");
   if (partes.length === 1) return url.pathname.endsWith("/") ? { archivo: pagina(zona), tipo: TIPOS[".html"] } : { ir: `/${zona}/` };
   const f = normalize(join(PAGINAS, ...partes));
