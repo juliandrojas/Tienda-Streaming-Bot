@@ -4,15 +4,26 @@ Instala en un solo servidor la base de datos, la tienda, el panel, el bot y What
 
 **Al terminar, todo queda privado.** Solo lo abres tú, desde tu equipo. Primero se ensaya con datos inventados y después se abre al público.
 
-> Las órdenes se probaron con programas simulados (`bash vps/pruebas/probar.sh`), todavía no en una VPS de verdad. Úsalas primero en una VPS vacía.
+> Las órdenes se probaron con programas simulados (`bash vps/pruebas/probar.sh`), todavía no en una VPS de verdad.
 
 ## Qué necesitas
 
-- Una VPS **vacía** con Ubuntu 22.04 o superior, o Debian 12 o superior, y 8 GB de memoria. Supabase recomienda 80 GB de disco.
-- Para el ensayo, un número de WhatsApp que **no** sea el principal. Evolution se conecta como WhatsApp Web, no por la vía oficial, y WhatsApp puede bloquear el número.
+- Una VPS con Ubuntu 22.04 o superior, o Debian 12 o superior, y 8 GB de memoria. Supabase recomienda 80 GB de disco. Lo mejor es que esté vacía; si ya tiene otras cosas, lee [Si la VPS ya tiene otras cosas](#si-la-vps-ya-tiene-otras-cosas).
+- Para el ensayo, un número de WhatsApp que **no** sea el principal ni esté conectado a otro bot. Evolution se conecta como WhatsApp Web, no por la vía oficial, y WhatsApp puede bloquear el número.
 - Para abrir al público, un dominio y un servicio de correo (SMTP).
 
 La IP, las contraseñas y las llaves no se escriben en este repositorio, que es público, ni en chats.
+
+## Si la VPS ya tiene otras cosas
+
+La tienda se instala al lado y no las toca:
+
+- `asegurar.sh` las detecta y te las muestra antes de preguntar. En ese caso solo deja la entrada con llave y agrega memoria de respaldo: no actualiza el sistema, no enciende el cortafuegos y no reinicia Docker. Eso queda pendiente para cuando retires lo anterior.
+- `instalar` se detiene sin cambiar nada si otro programa usa uno de sus puertos (3000, 8000, 8081, 8787 y 8788) o si hay menos de 4 GB de memoria disponible.
+- Las copias solo guardan y detienen la tienda y su bot. **Lo anterior no queda copiado.**
+- `publicar` necesita los puertos 80 y 443. Si otro programa los usa, se detiene.
+
+Dos bots con el mismo número contestarían doble: ensaya con otro. Después de quitar la entrada con contraseña, cualquier programa tuyo que entre a la VPS por SSH también necesita una llave.
 
 ## 1. Entrar con llave
 
@@ -44,7 +55,7 @@ Host tienda-tunel
   LocalForward 8787 127.0.0.1:8787
   LocalForward 8788 127.0.0.1:8788
   LocalForward 8000 127.0.0.1:8000
-  LocalForward 8080 127.0.0.1:8080
+  LocalForward 8081 127.0.0.1:8081
   LocalForward 3000 127.0.0.1:3000
 ```
 
@@ -65,13 +76,13 @@ ssh tienda-vps
 Dentro de la VPS:
 
 ```bash
-apt-get update && apt-get -y install git
+command -v git || { apt-get update && apt-get -y install git; }
 mkdir -p /opt/tienda && git clone https://github.com/juliandrojas/Tienda-Streaming-Bot.git /opt/tienda/repo
 cd /opt/tienda/repo
 bash vps/asegurar.sh
 ```
 
-Actualiza el sistema, quita la entrada con contraseña, enciende el cortafuegos e instala Docker. **No cierres esa ventana** hasta comprobar en otra que `ssh tienda-vps` sigue entrando.
+En una VPS vacía, actualiza el sistema, quita la entrada con contraseña, enciende el cortafuegos e instala Docker. **No cierres esa ventana** hasta comprobar en otra que `ssh tienda-vps` sigue entrando.
 
 ## 3. Instalar en privado
 
@@ -81,7 +92,7 @@ bash vps/tienda.sh instalar
 
 Descarga los programas, crea llaves nuevas, instala la tienda y el bot en la base, y programa la copia diaria. Si se corta, puedes repetirlo: no cambia las llaves ni borra datos.
 
-Después mira cuánta memoria queda y qué puertos se ven desde internet. En privado, solo debe salir el de SSH (22):
+Después mira cuánta memoria queda y qué puertos se ven desde internet. En una VPS vacía solo debe salir el de SSH (22); si ya tenía otras cosas, los mismos de antes:
 
 ```bash
 bash vps/tienda.sh estado
@@ -102,7 +113,7 @@ Si dice que un puerto está ocupado, apaga antes el servidor local de pruebas.
 | Tienda | `http://localhost:8787` |
 | Panel de la tienda | `http://localhost:8788` |
 | Studio (la base) | `http://localhost:8000` |
-| Conectar WhatsApp | `http://localhost:8080/manager` |
+| Conectar WhatsApp | `http://localhost:8081/manager` |
 | Panel de tutorías | `http://localhost:3000/admin/` |
 
 Los usuarios y claves salen con `bash vps/tienda.sh claves`. Guárdalos en tu gestor de contraseñas, sobre todo la **clave de las copias**: sin ella no se pueden abrir.
@@ -112,7 +123,7 @@ Los usuarios y claves salen con `bash vps/tienda.sh claves`. Guárdalos en tu ge
 1. Regístrate en la tienda y nómbrate administrador: `bash vps/tienda.sh admin tu-correo@ejemplo.com`
 2. Recarga la tienda con tu cuenta abierta: así queda guardada su dirección, que es la que envía el bot.
 3. En el panel, pon tu marca, los productos y cuentas **inventadas**. Enciende las funciones de WhatsApp en **Mi marca → Funciones extra**.
-4. Prepara WhatsApp con `bash vps/tienda.sh whatsapp` y escanea el código en `http://localhost:8080/manager`.
+4. Prepara WhatsApp con `bash vps/tienda.sh whatsapp` y escanea el código en `http://localhost:8081/manager`.
 
 Para cambiar algo del bot (precio de la tutoría, número que recibe los avisos), edita el archivo y vuelve a encenderlo:
 
@@ -134,9 +145,9 @@ Con datos inventados. No abras al público si algo de esto falla:
 - [ ] Recibir los avisos de `SHOP_NOTIFY_NUMBER`.
 - [ ] Abrir desde tu equipo, con el túnel, el enlace a **Mis compras** que manda el bot. En el celular no abre hasta que haya dominio.
 - [ ] Agendar una tutoría.
-- [ ] Reiniciar la VPS (`reboot`): todo vuelve solo y WhatsApp sigue conectado.
+- [ ] Reiniciar la VPS (`reboot`; también se corta un momento lo demás que tenga): todo vuelve solo y WhatsApp sigue conectado.
 - [ ] Hacer una copia, cambiar algo, restaurarla y comprobar que vuelven los saldos, las fotos y que **las claves de las cuentas se pueden abrir**.
-- [ ] Revisar `estado`: memoria libre y solo el puerto 22 abierto.
+- [ ] Revisar `estado`: queda memoria libre y la tienda no abrió ningún puerto a internet.
 
 ## 7. Copias
 

@@ -27,22 +27,30 @@ al_azar() { openssl rand -hex "${1:-24}"; }
 
 # ---------- archivos de variables ----------
 leer() { # leer VARIABLE archivo
+  local linea valor=""
   [ -f "$2" ] || return 0
-  sed -n "s/^$1=//p" "$2" | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"
+  while IFS= read -r linea || [ -n "$linea" ]; do
+    case "$linea" in "$1="*) valor="${linea#*=}" ;; esac
+  done < "$2"
+  case "$valor" in "'"*"'") valor="${valor#\'}"; valor="${valor%\'}" ;; esac
+  printf '%s\n' "$valor"
 }
 poner() { # poner VARIABLE valor archivo  (cambia la línea o la agrega)
-  local valor="$2" nuevo
+  local valor="$2" linea hecho="" todo=""
   case "$valor" in
     *"'"*|*$'\n'*) fallar "$1 no puede llevar comillas simples ni saltos de línea." ;;
     *[!A-Za-z0-9_./:@,+=-]*) valor="'$valor'" ;;
   esac
-  touch "$3"
-  nuevo="$(mktemp "$3.XXXXXX")"
-  V="$valor" awk -v k="$1" '
-    index($0, k "=") == 1 { if (!hecho) print k "=" ENVIRON["V"]; hecho = 1; next }
-    { print }
-    END { if (!hecho) print k "=" ENVIRON["V"] }' "$3" > "$nuevo"
-  mv "$nuevo" "$3"
+  if [ -f "$3" ]; then
+    while IFS= read -r linea || [ -n "$linea" ]; do
+      case "$linea" in "$1="*) [ -z "$hecho" ] || continue; linea="$1=$valor"; hecho=si ;; esac
+      todo+="$linea"$'\n'
+    done < "$3"
+  fi
+  [ -n "$hecho" ] || todo+="$1=$valor"$'\n'
+  # Se escribe aparte y se cambia de una vez: un corte no deja el archivo a medias.
+  printf '%s' "$todo" > "$3.cambio"
+  mv "$3.cambio" "$3"
 }
 
 # ---------- los tres grupos de servicios ----------
@@ -57,6 +65,12 @@ web() {
 }
 sql() { supabase exec -T -e PGOPTIONS="-c client_min_messages=warning" db psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"; }
 
+# Un puerto está libre si nadie lo usa o si ya es de esta tienda.
+puerto_libre() {
+  [ -n "$(ss -Hltn "sport = :$1")" ] || return 0
+  docker ps --filter "publish=$1" --format '{{.Names}}' | grep -qE '^(supabase|tienda-bot|tienda-web)-'
+}
+
 instalada() { [ -f "$CONF" ] || fallar "Primero instala: sudo bash vps/tienda.sh instalar"; }
 
 # ---------- instalar ----------
@@ -69,6 +83,18 @@ revisar_equipo() {
   [ -n "$v" ] || fallar "Falta Docker Compose. Corre antes: sudo bash vps/asegurar.sh"
   [ "$(printf '%s\n' 2.24.4 "$v" | sort -V | head -n 1)" = 2.24.4 ] ||
     fallar "Docker Compose es $v y se necesita 2.24.4 o superior."
+}
+
+# En la VPS puede haber otras cosas funcionando: se revisa antes de cambiar nada.
+revisar_espacio() {
+  local p libre
+  for p in 3000 8000 8081 8787 8788; do
+    puerto_libre "$p" || fallar "Otro programa ya usa el puerto $p. No cambié nada."
+  done
+  [ ! -f "$SUPA/.env" ] || return 0
+  libre="$(awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo)"
+  [ -z "$libre" ] || [ "$libre" -ge 4000 ] ||
+    fallar "Solo hay $libre MB de memoria disponible y hacen falta unos 4000. No cambié nada."
 }
 
 traer_supabase() {
@@ -135,7 +161,7 @@ configurar_bot() {
   if [ ! -f "$ENV_EVOLUTION" ]; then
     pg="$(al_azar)"
     cat > "$ENV_EVOLUTION" <<FIN
-SERVER_URL=http://localhost:8080
+SERVER_URL=http://localhost:8081
 AUTHENTICATION_API_KEY=$(al_azar)
 POSTGRES_PASSWORD=$pg
 DATABASE_PROVIDER=postgresql
@@ -265,6 +291,7 @@ levantar() {
 
 instalar() {
   revisar_equipo
+  revisar_espacio
   mkdir -p "$TIENDA_DIR" "$COPIAS"
   traer_supabase
   [ -n "$(leer MODO "$CONF")" ] || poner MODO privado "$CONF"
@@ -306,11 +333,12 @@ admin() {
 
 evolution() { # evolution MÉTODO ruta [json]   (la llave no se ve en la lista de procesos)
   printf 'header = "apikey: %s"\n' "$(leer AUTHENTICATION_API_KEY "$ENV_EVOLUTION")" |
-    curl -sS --fail-with-body -K - -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} "http://127.0.0.1:8080$2"
+    curl -sS --fail-with-body -K - -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} "http://127.0.0.1:8081$2"
 }
 
 whatsapp() {
   instalada
+  echo "Usa un número que NO esté conectado a otro bot: contestarían los dos."
   if ! evolution GET "/instance/connectionState/$INSTANCIA" >/dev/null 2>&1; then
     decir "Creando la conexión de WhatsApp"
     evolution POST /instance/create "{\"instanceName\":\"$INSTANCIA\",\"integration\":\"WHATSAPP-BAILEYS\",\"qrcode\":false,\"groupsIgnore\":true,\"syncFullHistory\":false}" >/dev/null ||
@@ -318,7 +346,7 @@ whatsapp() {
   fi
   evolution POST "/webhook/set/$INSTANCIA" "{\"webhook\":{\"enabled\":true,\"url\":\"http://bot:3000/webhook/evolution\",\"headers\":{\"x-webhook-secret\":\"$(leer WEBHOOK_SECRET "$ENV_BOT")\"},\"byEvents\":false,\"base64\":false,\"events\":[\"MESSAGES_UPSERT\"]}}" >/dev/null ||
     fallar "Evolution no aceptó la dirección del bot."
-  decir "Con el túnel abierto, entra a http://localhost:8080/manager y escanea el código de \"$INSTANCIA\"."
+  decir "Con el túnel abierto, entra a http://localhost:8081/manager y escanea el código de \"$INSTANCIA\"."
   echo "La llave que pide sale con: sudo bash vps/tienda.sh claves"
 }
 
@@ -328,7 +356,7 @@ claves() {
 No las pegues en chats ni correos. Guárdalas en tu gestor de contraseñas.
 
 Studio, la base     http://localhost:8000         $(leer DASHBOARD_USERNAME "$SUPA/.env") / $(leer DASHBOARD_PASSWORD "$SUPA/.env")
-Evolution           http://localhost:8080/manager   llave: $(leer AUTHENTICATION_API_KEY "$ENV_EVOLUTION")
+Evolution           http://localhost:8081/manager   llave: $(leer AUTHENTICATION_API_KEY "$ENV_EVOLUTION")
 Panel de tutorías   http://localhost:3000/admin/    $(leer ADMIN_USERNAME "$ENV_BOT") / $(leer ADMIN_PASSWORD "$ENV_BOT")
 Copias              abre los archivos .tar.gz.gpg   $(cat "$CLAVE_COPIAS")
 FIN
@@ -340,7 +368,7 @@ estado() {
   docker ps -a --format 'table {{.Names}}\t{{.Status}}'
   decir "Memoria y disco"; free -h; df -h "$TIENDA_DIR"
   decir "Memoria por servicio"; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
-  decir "Puertos abiertos a internet (en privado, solo el de SSH)"
+  decir "Puertos abiertos a internet (en privado, la tienda no agrega ninguno)"
   ss -Hltn | awk '$4 !~ /^(127\.|\[::1\])/ { print $4 }' | sort -u
   decir "Copias"; ls -lh "$COPIAS"
 }
@@ -455,6 +483,9 @@ preguntar_dominio() { # preguntar_dominio VARIABLE texto [opcional]
 publicar() {
   instalada
   local resp e="$SUPA/.env" v
+  for v in 80 443; do
+    puerto_libre "$v" || fallar "Otro programa ya usa el puerto $v. Hay que decidir qué hacer con él antes de publicar."
+  done
   echo "Esto abre la tienda a internet. Hazlo solo después de terminar el ensayo."
   rm -f "$CONF.nuevo"
   preguntar_dominio TIENDA_DOMINIO "Dominio de la tienda (tienda.ejemplo.com)"
@@ -474,7 +505,7 @@ publicar() {
   read -rp "Escribe PUBLICAR para abrirla: " resp
   [ "$resp" = PUBLICAR ] || { rm -f "$CONF.nuevo"; fallar "Sigue privada."; }
   mv "$CONF.nuevo" "$CONF"
-  ufw allow 80/tcp; ufw allow 443
+  if command -v ufw >/dev/null; then ufw allow 80/tcp; ufw allow 443; fi
   configurar_supabase; generar_web; levantar
   decir "Abierta en https://$(leer TIENDA_DOMINIO "$CONF")"
   echo "Entra una vez con tu cuenta de administrador: así queda guardada la dirección que envía el bot."
@@ -484,7 +515,6 @@ privada() {
   instalada
   poner MODO privado "$CONF"
   configurar_supabase; generar_web; levantar
-  ufw delete allow 80/tcp || true; ufw delete allow 443 || true
   decir "La tienda ya no se ve desde internet. Vuelve a abrirse por el túnel."
 }
 

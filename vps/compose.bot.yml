@@ -1,6 +1,11 @@
 # Ajustes sobre bot/docker-compose.yml para la VPS: el bot llega a la base por la
 # red interna y su panel solo se abre por el túnel.
 services:
+  # 8081 y no 8080: ese puerto lo usa cualquier otro Evolution que ya tenga la VPS.
+  evolution-api:
+    ports: !override
+      - "127.0.0.1:8081:8080"
+
   bot:
     ports:
       - "127.0.0.1:3000:3000"

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Prueba las órdenes de vps/tienda.sh en una carpeta temporal, con Docker, Git y
+# Prueba vps/tienda.sh y vps/asegurar.sh en una carpeta temporal, con Docker, Git y
 # el sistema simulados. No reemplaza el ensayo en la VPS: aquí no corre ningún
-# servicio de verdad.   Uso: bash vps/pruebas/probar.sh [instalar|restaurar|copiar|publicar]
+# servicio de verdad.   Uso: bash vps/pruebas/probar.sh [asegurar|instalar|restaurar|copiar|publicar]
 set -uo pipefail
 ORIGEN="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-if [ $# -eq 0 ]; then # los cuatro grupos a la vez, cada uno en su carpeta
+if [ $# -eq 0 ]; then # los cinco grupos a la vez, cada uno en su carpeta
   S="$(mktemp -d)"; mal=0
-  for g in instalar restaurar copiar publicar; do bash "${BASH_SOURCE[0]}" "$g" > "$S/$g" 2>&1 </dev/null & done
+  for g in asegurar instalar restaurar copiar publicar; do bash "${BASH_SOURCE[0]}" "$g" > "$S/$g" 2>&1 </dev/null & done
   for p in $(jobs -p); do wait "$p" || mal=1; done
   cat "$S"/*; rm -rf "$S"
   exit "$mal"
@@ -14,8 +14,8 @@ fi
 GRUPO="$1"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 FALLAS=0
-si() { local que="$1"; shift; if "$@"; then echo "  ok    $que"; else echo "  FALLA $que"; FALLAS=$((FALLAS + 1)); fi; }
-no() { local que="$1"; shift; if "$@"; then echo "  FALLA $que"; FALLAS=$((FALLAS + 1)); else echo "  ok    $que"; fi; }
+si() { local que="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  ok    $que"; else echo "  FALLA $que"; FALLAS=$((FALLAS + 1)); fi; }
+no() { local que="$1"; shift; if "$@" >/dev/null 2>&1; then echo "  FALLA $que"; FALLAS=$((FALLAS + 1)); else echo "  ok    $que"; fi; }
 
 # ---------- el repositorio y los programas simulados ----------
 R="$T/repo"; mkdir -p "$R/bot/supabase" "$R/tienda-streaming" "$T/bin" "$T/volumenes" "$T/systemd"
@@ -31,11 +31,14 @@ programa id <<<'echo 0'
 programa flock <<<'exit 0'
 programa ufw <<<'echo "ufw $*" >> "$T/registro"'
 programa systemctl <<<'echo "systemctl $*" >> "$T/registro"'
-programa getent <<<'case "$2" in *sin-dns*) exit 2 ;; esac'
+programa getent <<<'case "$1 $2" in passwd*) echo "root:x:0:0::$RAIZ/root:/bin/bash" ;; *sin-dns*) exit 2 ;; esac'
+# OCUPADO: puerto que usa otro programa. ESCUCHAN: lo que atiende en la VPS.
+programa ss <<<'a="$*"; case "$a" in *sport*) [ "${a##*:}" != "${OCUPADO:-}" ] || echo LISTEN ;; *) printf "%s" "${ESCUCHAN:-}" ;; esac'
 programa docker <<'FIN'
 echo "docker $*" >> "$T/registro"
 case "$*" in
   "compose version --short") echo "${COMPOSE_V:-2.40.0}" ;;
+  "ps --format"*) printf "%s" "${CORREN:-}" ;;
   "volume inspect"*) echo "$T/volumenes/${!#}/_data" ;;
   *" exec -T "*) cat >/dev/null <&0 ;;
 esac
@@ -58,6 +61,49 @@ S="$T/opt/supabase"; W="$T/opt/web"
 valor() { sed -n "s/^$1=//p" "$2"; }
 
 echo "$GRUPO"
+if [ "$GRUPO" = asegurar ]; then
+  for p in apt-get mkswap; do programa "$p" <<<"echo \"$p \$*\" >> \"\$T/registro\""; done
+  programa sshd <<<'[ "$1" != -T ] || printf "port 22\npasswordauthentication no\n"'
+  programa swapon <<<'exit 0'
+  programa fallocate <<<'touch "$3"'
+  unset SUDO_USER
+  export RAIZ="$T/raiz"
+  asegurar() { # asegurar respuesta
+    : > "$T/registro"; rm -rf "$RAIZ"; mkdir -p "$RAIZ/root/.ssh" "$RAIZ/etc/apt/apt.conf.d" "$RAIZ/etc/docker"
+    printf 'ID=ubuntu\nPRETTY_NAME=Ubuntu\nVERSION_CODENAME=noble\n' > "$RAIZ/etc/os-release"; touch "$RAIZ/etc/fstab"
+    [ -n "${SIN_LLAVE:-}" ] || echo "ssh-ed25519 AAAA prueba" > "$RAIZ/root/.ssh/authorized_keys"
+    bash "$R/vps/asegurar.sh" <<<"$1" > "$T/salida" 2>&1
+  }
+  REGLA="$RAIZ/etc/ssh/sshd_config.d/00-tienda.conf"
+  no "sin una llave puesta, se detiene" env SIN_LLAVE=1 bash -c "$(declare -f asegurar); asegurar SI"
+  asegurar no; si "sin confirmar no cambia nada" bash -c "[ ! -e '$REGLA' ] && ! grep -v '^docker ps' '$T/registro'"
+
+  export ESCUCHAN=$'LISTEN 0 1 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))\nLISTEN 0 1 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=2,fd=3))\n'
+  si "VPS vacía: termina" asegurar SI
+  si "VPS vacía: quita la contraseña" grep -q "PasswordAuthentication no" "$REGLA"
+  si "VPS vacía: actualiza" grep -q "apt-get -y upgrade" "$T/registro"
+  si "VPS vacía: abre SSH antes de encender el cortafuegos" test "$(grep -E 'ufw (allow 22|--force)' "$T/registro" | head -n 1)" = "ufw allow 22/tcp"
+  si "VPS vacía: enciende el cortafuegos" grep -q "ufw --force enable" "$T/registro"
+
+  CORREN=$'supabase-db\ntienda-bot-bot-1\n' asegurar SI
+  si "repetirlo con solo la tienda cuenta como vacía" grep -q "ufw --force enable" "$T/registro"
+
+  export CORREN=$'evolution-evolution-api-1\nsupabase-db\n' ESCUCHAN="$ESCUCHAN"$'LISTEN 0 1 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=9,fd=6))\nLISTEN 0 1 0.0.0.0:8080 0.0.0.0:* users:(("docker-proxy",pid=8,fd=4))\n'
+  si "con otras cosas: termina" asegurar SI
+  si "con otras cosas: muestra el contenedor y el puerto" bash -c "grep -q 'contenedor evolution' '$T/salida' && grep -q 'puerto 0.0.0.0:80\$' '$T/salida'"
+  no "con otras cosas: no confunde lo propio" grep -q "contenedor supabase" "$T/salida"
+  si "con otras cosas: quita la contraseña" grep -q "PasswordAuthentication no" "$REGLA"
+  no "con otras cosas: ni actualiza, ni cortafuegos, ni reinicia Docker" grep -qE "^ufw|upgrade$|restart docker" "$T/registro"
+  no "con otras cosas: no cambia la configuración de Docker" test -e "$RAIZ/etc/docker/daemon.json"
+  [ "$FALLAS" = 0 ] && echo "Todo bien." || { echo "$FALLAS fallas."; exit 1; }
+  exit
+fi
+if [ "$GRUPO" = instalar ]; then
+  OCUPADO=8081 tienda instalar > "$T/salida" 2>&1
+  si "si otro programa usa un puerto, se detiene y dice cuál" grep -q "ERROR: .*puerto 8081" "$T/salida"
+  si "y no deja nada instalado" test ! -e "$T/opt/supabase" -a -z "$(ls "$R"/bot/.env.bot "$R"/bot/.env.evolution 2>/dev/null)"
+  no "y no enciende nada" grep -q " up " "$T/registro"
+fi
 tienda instalar > "$T/salida" 2>&1 || { cat "$T/salida"; echo "La instalación falló"; exit 1; }
 if [ "$GRUPO" = instalar ]; then
 no "no muestra llaves en pantalla" grep -q "secreto-" "$T/salida"
@@ -74,9 +120,10 @@ no "en privado no abre 80 ni 443" grep -qE 'web-publico|ufw allow' "$T/registro"
 antes="$(cat "$S/.env" "$R/bot/.env.bot" "$R/bot/.env.evolution" "$T/opt/clave-copias" | sha256sum)"
 tienda instalar >/dev/null 2>&1
 si "repetirla no cambia ninguna llave" test "$antes" = "$(cat "$S/.env" "$R/bot/.env.bot" "$R/bot/.env.evolution" "$T/opt/clave-copias" | sha256sum)"
-no "rechaza un Docker Compose viejo" env COMPOSE_V=2.20.0 bash "$R/vps/tienda.sh" instalar >/dev/null 2>&1
+no "no usa el puerto 8080 de la VPS" bash -c "cat '$R'/vps/compose.*.yml '$R/vps/tienda.sh' | grep -E '(127.0.0.1|localhost):8080'"
+no "rechaza un Docker Compose viejo" env COMPOSE_V=2.20.0 bash "$R/vps/tienda.sh" instalar
 
-no "en privado, ningún puerto se abre fuera de la VPS" bash -c "grep -hE '^ +- \"[0-9.:]+\"' '$R'/vps/compose.{supabase,bot,web}.yml '$R/bot/docker-compose.yml' | grep -qv '\"127.0.0.1:'"
+no "en privado, ningún puerto se abre fuera de la VPS" bash -c "grep -hE '^ +- \"[0-9.:]+\"' '$R'/vps/compose.{supabase,bot,web}.yml | grep -qv '\"127.0.0.1:'"
 
 elif [ "$GRUPO" = restaurar ] || [ "$GRUPO" = copiar ]; then
 : > "$T/registro"
@@ -102,7 +149,7 @@ printf 'RESTAURAR\n%s\n' "$(cat "$T/opt/clave-copias")" | tienda restaurar "$C" 
 si "también sirve escribiendo la clave guardada" grep -q "clientes de antes" "$S/volumes/db/data/base"
 else
 : > "$T/registro"; programa gpg <<<'exit 1'
-no "si la copia falla, avisa" bash "$R/vps/tienda.sh" copia >/dev/null 2>&1
+no "si la copia falla, avisa" bash "$R/vps/tienda.sh" copia
 si "si la copia falla, vuelve a encender todo" grep -q 'tienda-bot.* up -d' "$T/registro"
 no "si la copia falla, no deja restos" bash -c "ls '$T'/opt/copias/*.parcial >/dev/null 2>&1"
 rm "$T/bin/gpg"
@@ -113,6 +160,8 @@ si "borra las más viejas primero" test ! -e "$T/opt/copias/tienda-20200101-0000
 fi
 
 elif [ "$GRUPO" = publicar ]; then
+OCUPADO=80 tienda publicar > "$T/salida" 2>&1 </dev/null
+si "si el puerto 80 está ocupado, no publica" grep -q "ERROR: .*puerto 80\." "$T/salida"
 printf 'tienda.sin-dns.com\n' | tienda publicar >/dev/null 2>&1
 si "un dominio sin DNS no cambia nada" test "$(valor MODO "$T/opt/tienda.conf")" = privado
 printf 'tienda.ejemplo.com\napi.ejemplo.com\n\n\nno\n' | tienda publicar >/dev/null 2>&1
