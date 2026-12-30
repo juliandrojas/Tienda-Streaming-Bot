@@ -1,0 +1,12 @@
+# Ajustes sobre bot/docker-compose.yml para la VPS: el bot llega a la base por la
+# red interna y su panel solo se abre por el túnel.
+services:
+  bot:
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [default, supabase]
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default

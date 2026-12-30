@@ -1,0 +1,7 @@
+# Se suma a compose.web.yml solo después de "tienda.sh publicar".
+services:
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

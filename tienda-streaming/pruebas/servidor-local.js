@@ -308,7 +308,6 @@ function pagina(cual) {
   };
   cambiar('"PEGA_AQUI_LA_URL_DE_TU_PROYECTO"', JSON.stringify(ORIGEN));
   cambiar('"PEGA_AQUI_LA_LLAVE_PUBLICA"', JSON.stringify(LLAVE_PUBLICA));
-  cambiar(String.raw`/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL)`, "true");
   return h;
 }
 async function atender(pedido) {

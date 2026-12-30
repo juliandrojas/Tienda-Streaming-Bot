@@ -8,6 +8,7 @@ Un bot de WhatsApp y una tienda de streaming en un mismo repositorio. El objetiv
 | --- | --- | --- |
 | [`bot/`](bot/) | Bot de WhatsApp que coordina tutorías y vende por la tienda | Node.js 24 o superior, Evolution API, Supabase |
 | [`tienda-streaming/`](tienda-streaming/) | Tienda, panel de administración, base de datos y funciones (versión 2.0) | HTML/JS, Supabase |
+| [`vps/`](vps/) | Instalar todo en un servidor propio: guía, copias de seguridad y paso a público | Docker, Supabase para servidor propio, Caddy |
 
 Dentro de `tienda-streaming/`:
 

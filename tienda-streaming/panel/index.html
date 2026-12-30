@@ -1071,7 +1071,8 @@ const SUPABASE_KEY = "PEGA_AQUI_LA_LLAVE_PUBLICA";           // sb_publishable_.
 
 const { createClient } = window.supabase;
 
-const CONFIGURADO = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL) && SUPABASE_KEY.length > 20;
+/* Sirve un proyecto de Supabase o un servidor propio con https. Sin https solo se acepta este mismo equipo. */
+const CONFIGURADO = /^(https:\/\/([a-z0-9-]+\.)+[a-z]{2,}|http:\/\/localhost)(:\d+)?\/?$/i.test(SUPABASE_URL) && SUPABASE_KEY.length > 20;
 if(!CONFIGURADO){
   const t = document.querySelector("#entrada .tarjeta");
   if(t) t.innerHTML = "<h1>Falta conectar el panel</h1><p>Abre este archivo y pega la dirección y la llave " +

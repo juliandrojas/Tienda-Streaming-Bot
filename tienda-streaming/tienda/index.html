@@ -2519,7 +2519,8 @@ const SUPABASE_URL = "PEGA_AQUI_LA_URL_DE_TU_PROYECTO";      // https://xxxxxxxx
 const SUPABASE_KEY = "PEGA_AQUI_LA_LLAVE_PUBLICA";           // sb_publishable_... o la "anon" larga
 /* ══════════════════════════════════════════════════════════════ */
 
-const CONFIGURADA = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(SUPABASE_URL) && SUPABASE_KEY.length > 20;
+/* Sirve un proyecto de Supabase o un servidor propio con https. Sin https solo se acepta este mismo equipo. */
+const CONFIGURADA = /^(https:\/\/([a-z0-9-]+\.)+[a-z]{2,}|http:\/\/localhost)(:\d+)?\/?$/i.test(SUPABASE_URL) && SUPABASE_KEY.length > 20;
 if(!CONFIGURADA){
   document.addEventListener("DOMContentLoaded", () => {}, { once:true });
   const aviso = document.createElement("div");
