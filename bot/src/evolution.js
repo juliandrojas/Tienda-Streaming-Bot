@@ -17,15 +17,6 @@ export async function sendText({ number, text, ...evolution }) {
   await post(evolution, 'message/sendText', { number, text, options: { delay: 800, presence: 'composing' } });
 }
 
-/** Envía una lista nativa de WhatsApp mediante Evolution API v2. */
-export async function sendList({ number, text, options, ...evolution }) {
-  await post(evolution, 'message/sendList', {
-    number, title: options.title ?? 'Kazu Tutorías', description: text,
-    buttonText: options.buttonText ?? 'Elegir', footerText: 'Kazu Tutorías',
-    sections: [{ title: options.sectionTitle ?? 'Elige una opción', rows: options.rows.map(({ id, title, description }) => ({ rowId: id, title, description })) }]
-  });
-}
-
 const MEDIA_TYPES = { imagen: 'image', video: 'video', documento: 'document', audio: 'document' };
 
 /** Evolution descarga y descifra el archivo con el identificador del mensaje original. */

@@ -44,22 +44,18 @@ function normalize(text) {
 }
 
 function isYes(text) {
-  return ['si', 'sí', 's', 'yes'].includes(normalize(text));
+  return ['1', 'si', 'sí', 's', 'yes'].includes(normalize(text));
 }
 
 function isNo(text) {
-  return ['no', 'n'].includes(normalize(text));
+  return ['2', 'no', 'n'].includes(normalize(text));
 }
 
-function choices(prefix) {
-  return {
-    buttonText: 'Elegir',
-    rows: [
-      { id: `${prefix}_yes`, title: 'Sí, continuar', description: 'Confirmar esta opción' },
-      { id: `${prefix}_no`, title: 'No', description: 'Cambiar o finalizar' }
-    ]
-  };
-}
+/**
+ * Las preguntas de sí o no van en texto, como en la tienda: hay versiones de
+ * Evolution que no entregan las listas de WhatsApp.
+ */
+const YES_OR_NO = '1. Sí\n2. No';
 
 const months = {
   enero: 0,
@@ -258,15 +254,13 @@ export function advance(current, incomingText, settings, attachment = null) {
       if (text.length > MAX_NEED_LENGTH) return { conversation, reply: `Resume el tema en menos de ${MAX_NEED_LENGTH} caracteres, por favor.` };
       return {
         conversation: { step: STEPS.MATERIAL, data: { ...data, need: text } },
-        reply: '¿Tienes una guía, taller, fotos o apuntes para revisar? Puedes adjuntar imágenes, documentos, audio o video.',
-        options: choices('material')
+        reply: `¿Tienes una guía, taller, fotos o apuntes para revisar? Puedes adjuntar imágenes, documentos, audio o video.\n\n${YES_OR_NO}`
       };
     case STEPS.MATERIAL:
       if (isNo(text)) {
         return {
           conversation: { step: STEPS.RECOMMENDATION, data: { ...data, material: 'No tiene material' } },
-          reply: 'No hay problema. Recomiendo tener a mano el temario, los últimos apuntes y las dudas puntuales antes de iniciar.\n\n¿Te parece bien esta preparación?',
-          options: choices('recommendation')
+          reply: `No hay problema. Recomiendo tener a mano el temario, los últimos apuntes y las dudas puntuales antes de iniciar.\n\n¿Te parece bien esta preparación?\n\n${YES_OR_NO}`
         };
       }
       if (isYes(text)) {
@@ -278,8 +272,7 @@ export function advance(current, incomingText, settings, attachment = null) {
       if (normalize(text) === 'listo') {
         return {
           conversation: { step: STEPS.RECOMMENDATION, data: { ...data, material: data.material ?? 'Recibido' } },
-          reply: 'Gracias. Revisaremos el material antes de la sesión y empezaremos por los ejercicios que más te cuesten.\n\n¿Te parece bien esta preparación?',
-          options: choices('recommendation')
+          reply: `Gracias. Revisaremos el material antes de la sesión y empezaremos por los ejercicios que más te cuesten.\n\n¿Te parece bien esta preparación?\n\n${YES_OR_NO}`
         };
       }
       return { conversation, reply: STEP_PROMPTS[STEPS.MATERIAL] };
@@ -287,8 +280,7 @@ export function advance(current, incomingText, settings, attachment = null) {
       if (!isYes(text)) return { conversation, reply: 'Para continuar, responde *sí*. Si quieres cambiar la necesidad, escribe *inicio* y empezamos de nuevo.' };
       return {
         conversation: { step: STEPS.RATE, data },
-        reply: `La tarifa es *${settings.price}* una hora de tutoría.\n\n¿Quieres continuar?`,
-        options: choices('rate')
+        reply: `La tarifa es *${settings.price}*. Cada tutoría dura una hora.\n\n¿Quieres continuar?\n\n${YES_OR_NO}`
       };
     case STEPS.RATE:
       if (isNo(text)) return { conversation: reset(), reply: 'Entiendo. Si más adelante quieres agendar una tutoría, escribe *inicio*. ¡Gracias!' };
@@ -307,8 +299,7 @@ export function advance(current, incomingText, settings, attachment = null) {
       }
       return {
         conversation: { step: STEPS.CONFIRMATION, data: { ...data, ...schedule } },
-        reply: `Resumen de solicitud\n• Estudiante: *${data.name}*\n• Tema: *${data.need}*\n• Material: *${data.material ?? 'Sin adjuntos'}*\n• Fecha: *${schedule.availability}*\n\n¿Confirmas la solicitud?`,
-        options: choices('confirmation'),
+        reply: `Resumen de solicitud\n• Estudiante: *${data.name}*\n• Tema: *${data.need}*\n• Material: *${data.material ?? 'Sin adjuntos'}*\n• Fecha: *${schedule.availability}*\n\n¿Confirmas la solicitud?\n\n${YES_OR_NO}`,
         slot: schedule.scheduledAt
       };
     }

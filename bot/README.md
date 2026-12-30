@@ -1,6 +1,6 @@
 # Kazu Bot — tutorías y tienda por WhatsApp
 
-Este proyecto es un bot inicial para WhatsApp conectado a **Evolution API**. Guía a cada persona de forma ordenada: contacto → necesidad → material → recomendación → tarifa → disponibilidad → confirmación. Usa listas de WhatsApp para decisiones frecuentes, registra adjuntos y avisa al tutor cuando se confirma una solicitud.
+Este proyecto es un bot inicial para WhatsApp conectado a **Evolution API**. Guía a cada persona de forma ordenada: contacto → necesidad → material → recomendación → tarifa → disponibilidad → confirmación. Las preguntas de sí o no se responden con un número o con la palabra. Registra adjuntos y avisa al tutor cuando se confirma una solicitud.
 
 ## Documentación
 

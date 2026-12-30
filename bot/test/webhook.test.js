@@ -279,3 +279,25 @@ test('modo ensayo: contesta a los números de la lista y no toca nada de los dem
     assert.equal(calls.filter((call) => call.url.includes('/message/send')).length, 2);
   });
 });
+
+test('agenda una tutoría completa solo con texto, respondiendo con números', async () => {
+  await withFetch(null, async (calls) => {
+    const store = memoryStore();
+    const settings = { price: '$45.000', tutorNumber: '573009999999', now: '2026-09-18T12:00:00-05:00' };
+    const handler = createEvolutionWebhook({ store, settings, evolution, webhookSecret: SECRET });
+    const answers = ['hola', 'Ana', 'Álgebra', '2', '1', '1', 'jueves 24 de septiembre de 2026, 6:00 p. m.', '2', 'viernes 25 de septiembre de 2026, 6:00 p. m.', '1'];
+    for (const [index, answer] of answers.entries()) {
+      const response = responseRecorder();
+      await handler(incoming(`T${index}`, answer, '1234567890123@lid'), response);
+      assert.equal(response.code, 200, answer);
+    }
+    assert.ok(calls.every((call) => call.url.includes('/message/sendText/')));
+    const student = sentTexts(calls).filter((message) => message.number === '1234567890123@lid').map((message) => message.text);
+    assert.equal(student.length, answers.length);
+    assert.equal(student.filter((text) => text.endsWith('1. Sí\n2. No')).length, 5);
+    assert.match(student.at(-1), /Solicitud confirmada/);
+    assert.equal(store.state.requests.length, 1);
+    assert.equal(store.state.requests[0].scheduledAt, '2026-09-25T18:00:00-05:00');
+    assert.equal(sentTexts(calls).filter((message) => message.number === '573009999999').length, 1);
+  });
+});

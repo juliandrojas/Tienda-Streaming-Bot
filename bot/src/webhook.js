@@ -1,7 +1,7 @@
 import { clean } from './account.js';
 import { advance, slotTaken } from './conversation.js';
 import { advanceWithMenu } from './menu.js';
-import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isAllowedContact, isIncoming, sendList, sendText } from './evolution.js';
+import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isAllowedContact, isIncoming, sendText } from './evolution.js';
 import { hasValidWebhookSecret } from './security.js';
 import { createCalendarEvent } from './calendar.js';
 import { createPurchaseService } from './purchase.js';
@@ -135,8 +135,7 @@ export function createEvolutionWebhook({ store, evolution, settings, webhookSecr
       try {
         await notifyShop(notices, messageId);
         if (result.confirmed) await completeRequest(contact, result.conversation.data, messageId);
-        if (result.options) await sendList({ ...evolution, number: contact, text: result.reply, options: result.options });
-        else await sendText({ ...evolution, number: contact, text: result.reply });
+        await sendText({ ...evolution, number: contact, text: result.reply });
       } catch (effectError) {
         try {
           await store.restore(contact, previous, savedVersion);
