@@ -1,32 +1,53 @@
 # Ajustes sobre el docker-compose.yml oficial de Supabase (self-hosted/v0.8.7).
 # tienda.sh lo agrega en COMPOSE_FILE. Necesita Docker Compose 2.24.4 o superior.
+
+# Los start_period: al encender todo a la vez, un servicio puede tardar más de lo
+# que le da Supabase, y la orden se detiene aunque todo esté bien. No demoran
+# nada: el que ya respondió cuenta como listo enseguida.
 services:
   # La entrada a la base solo se abre dentro de la VPS. Desde tu equipo se llega
   # por el túnel; al publicar, por Caddy.
   api-gw:
+    healthcheck:
+      start_period: 120s
     ports: !override
       - "127.0.0.1:8000:8000"
 
   auth:
+    healthcheck:
+      start_period: 120s
     environment:
       # Cuenta los intentos por la IP que anota Caddy (ver tienda.sh).
       GOTRUE_RATE_LIMIT_HEADER: X-Real-IP
 
   storage:
+    healthcheck:
+      start_period: 120s
     depends_on: !override
       db:
         condition: service_healthy
     environment:
       ENABLE_IMAGE_TRANSFORMATION: "false"
-    # La primera vez prepara sus tablas y puede pasar de los 25 segundos que
-    # da Supabase: sin esto, la instalación se detiene aunque todo esté bien.
-    healthcheck:
-      start_period: 120s
 
   functions:
+    healthcheck:
+      start_period: 120s
     env_file:
       - path: .env.functions
         required: false
+
+  db:
+    healthcheck:
+      start_period: 120s
+  rest:
+    healthcheck:
+      start_period: 120s
+  meta:
+    healthcheck:
+      start_period: 120s
+  studio:
+    healthcheck:
+      start_period: 120s
 
   # La tienda no usa estos servicios: apagados para ahorrar memoria. Sin
   # supavisor, además, el puerto de PostgreSQL no se publica.

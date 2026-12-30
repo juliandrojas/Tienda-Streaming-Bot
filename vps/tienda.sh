@@ -418,11 +418,18 @@ rutas_de_la_copia() {
 
 # Primero WhatsApp: los mensajes que lleguen esperan en WhatsApp y entran al volver.
 detener() { bot stop evolution-api postgres redis; supabase stop; }
-reanudar() { supabase up -d --wait --wait-timeout 300; bot up -d; }
+# WhatsApp se enciende aunque un servicio de Supabase tarde de más.
+reanudar() {
+  local lento=""
+  supabase up -d --wait --wait-timeout 300 || lento=si
+  bot up -d || lento=si
+  [ -z "$lento" ]
+}
+TARDO="algún servicio no encendió a tiempo. Espera unos minutos y mira: tienda.sh estado"
 
 copia() {
   instalada
-  local rutas archivo
+  local rutas archivo lento=""
   mkdir -p "$COPIAS"
   rutas="$(rutas_de_la_copia)"
   archivo="$COPIAS/tienda-$(date +%Y%m%d-%H%M%S).tar.gz.gpg"
@@ -437,7 +444,7 @@ copia() {
     gzip | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$CLAVE_COPIAS" \
       --symmetric --cipher-algo AES256 -o "$PARCIAL"
   trap - EXIT
-  reanudar
+  reanudar || lento=si
   # Se da por buena solo si se puede abrir y leer completa.
   if ! gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$CLAVE_COPIAS" -d "$PARCIAL" | tar -tzPf - >/dev/null; then
     rm -f "$PARCIAL"; fallar "La copia no se pudo leer. No se guardó."
@@ -446,11 +453,12 @@ copia() {
   ls -1 "$COPIAS"/tienda-*.tar.gz.gpg | sort -r | tail -n "+$((COPIAS_GUARDADAS + 1))" |
     while IFS= read -r vieja; do rm -f "$vieja"; done
   decir "Copia lista: $archivo"
+  [ -z "$lento" ] || fallar "La copia quedó bien, pero $TARDO"
 }
 
 restaurar() {
   instalada
-  local archivo="${1:-}" clave tmp antes ruta rutas resp
+  local archivo="${1:-}" clave tmp antes ruta rutas resp lento=""
   [ -f "$archivo" ] || fallar "Uso: tienda.sh restaurar /ruta/tienda-FECHA.tar.gz.gpg"
   echo "Esto cambia TODO (clientes, saldos, compras y WhatsApp) por lo que había en la copia."
   echo "Lo de ahora no se borra: queda aparte, en una carpeta con la fecha."
@@ -485,12 +493,13 @@ restaurar() {
   done <<<"$rutas"
   configurar_supabase; configurar_bot; generar_web
   # Las llaves de la copia pueden ser otras: los servicios se vuelven a crear.
-  supabase up -d --force-recreate --wait --wait-timeout 300
+  supabase up -d --force-recreate --wait --wait-timeout 300 || lento=si
   bot up -d --build --force-recreate
   web up -d; web restart caddy
   trap - EXIT
   rm -rf "$tmp"
   decir "Restaurada. Lo anterior quedó en $antes. Bórralo cuando compruebes que todo está bien."
+  [ -z "$lento" ] || fallar "La copia volvió completa, pero $TARDO"
 }
 
 # ---------- abrir al público ----------

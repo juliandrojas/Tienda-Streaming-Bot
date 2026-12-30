@@ -39,6 +39,7 @@ echo "docker $*" >> "$T/registro"
 case "$*" in
   "compose version --short") echo "${COMPOSE_V:-2.40.0}" ;;
   "ps --format"*) printf "%s" "${CORREN:-}" ;;
+  "compose up -d "*--wait*) [ -z "${LENTO:-}" ] || { echo "container supabase-meta is unhealthy" >&2; exit 1; } ;;
   "volume inspect"*) echo "$T/volumenes/${!#}/_data" ;;
   *" exec -T "*) cat >/dev/null <&0 ;;
 esac
@@ -156,10 +157,19 @@ si "vuelve la llave del llavero" grep -q "original supabase_db-config" "$T/volum
 si "vuelven las fotos" grep -q "foto de antes" "$S/volumes/storage/foto"
 si "lo reemplazado queda aparte" bash -c "grep -rq 'clientes de ahora' '$T'/opt/antes-de-restaurar-*"
 no "no deja restos" bash -c "ls -d '$T'/opt/restauracion.* >/dev/null 2>&1"
+: > "$T/registro"; printf 'RESTAURAR\n\n' | LENTO=1 tienda restaurar "$C" > "$T/salida" 2>&1
+si "si un servicio tarda, igual enciende WhatsApp y las páginas" bash -c "grep -q 'tienda-bot.* up -d' '$T/registro' && grep -q 'web.yml up -d' '$T/registro'"
+si "y dice que la copia sí volvió" bash -c "grep -q 'ERROR: .*no encendió a tiempo' '$T/salida' && ! grep -q 'a medias' '$T/salida'"
 echo "clientes de ahora" > "$S/volumes/db/data/base"
 printf 'RESTAURAR\n%s\n' "$(cat "$T/opt/clave-copias")" | tienda restaurar "$C" >/dev/null 2>&1
 si "también sirve escribiendo la clave guardada" grep -q "clientes de antes" "$S/volumes/db/data/base"
 else
+: > "$T/registro"; antes="$(ls "$T"/opt/copias/*.gpg | wc -l)"; sleep 1
+no "si un servicio tarda en encender, avisa" env LENTO=1 bash "$R/vps/tienda.sh" copia
+si "si un servicio tarda en encender, igual enciende WhatsApp" bash -c "tail -n 1 '$T/registro' | grep -q 'tienda-bot.* up -d'"
+si "si un servicio tarda en encender, igual guarda la copia" test "$(ls "$T"/opt/copias/*.gpg | wc -l)" = "$((antes + 1))"
+no "si un servicio tarda en encender, no deja restos" bash -c "ls '$T'/opt/copias/*.parcial >/dev/null 2>&1"
+rm -f "$T"/opt/copias/*.parcial
 : > "$T/registro"; programa gpg <<<'exit 1'
 no "si la copia falla, avisa" bash "$R/vps/tienda.sh" copia
 si "si la copia falla, vuelve a encender todo" grep -q 'tienda-bot.* up -d' "$T/registro"
