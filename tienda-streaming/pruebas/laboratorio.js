@@ -66,9 +66,10 @@ export function conexiones(abrirPsql, abiertas = new Set()) {
       const { ok, mal, fin, reloj } = turno;
       const filas = salida.slice(0, salida.indexOf(fin)).replaceAll("\r\n", "\n").trim();
       const m = errores.match(/(?:ERROR|FATAL):\s+(.*)/);
+      const codigo = errores.match(/(\w{5}) fin-/)?.[1];   // el código de error de PostgreSQL, como lo entrega Supabase
       salida = errores = ""; turno = null;
       clearTimeout(reloj);
-      if (m) mal(new Error(m[1].trim())); else ok(filas);
+      if (m) mal(Object.assign(new Error(m[1].trim()), { codigo })); else ok(filas);
     }
     p.stdout.setEncoding("utf8").on("data", t => { salida += t; revisar(); });
     p.stderr.setEncoding("utf8").on("data", t => { errores += t; revisar(); });
@@ -80,7 +81,7 @@ export function conexiones(abrirPsql, abiertas = new Set()) {
     return consulta => new Promise((ok, mal) => {
       const fin = "fin-" + randomUUID();
       turno = { ok, mal, fin, reloj: setTimeout(() => p.kill(), 30_000) };
-      p.stdin.write(`discard all;\n${consulta}\n;\n\\echo ${fin}\n\\warn ${fin}\n`);
+      p.stdin.write(`discard all;\n${consulta}\n;\n\\echo ${fin}\n\\warn :LAST_ERROR_SQLSTATE ${fin}\n`);
     });
   }
   return async consulta => {

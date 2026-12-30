@@ -2428,7 +2428,7 @@ function pintarClientes(){
     const monto = parseInt(String(campo.value).replace(/[^0-9-]/g,""), 10);
     if(!monto) return avisar("Escribe el monto", true);
     b.disabled = true;
-    const { error } = await sb.rpc("recargar", { p_usuario:id, p_monto:monto, p_concepto:"Recarga manual" });
+    const { error } = await abonarAMano({ p_usuario:id, p_monto:monto, p_concepto:"Recarga manual" });
     b.disabled = false;
     if(error) return avisar(error.message, true);
     campo.value = "";
@@ -2892,6 +2892,16 @@ let MONTOS_RAPIDOS = [3000, 5000, 10000, 20000, 30000, 50000];
   }catch(err){ console.error("montos sugeridos:", err); }
 })();
 
+/* La base no abona si el cliente tiene una recarga pendiente (código RP001):
+   podría ser el mismo pago. Aquí se le pregunta al administrador. */
+async function abonarAMano(datos){
+  const r = await sb.rpc("recargar", datos);
+  if(r.error?.code !== "RP001") return r;
+  if(!confirm(r.error.message + "\n\n¿Es otro pago y quieres abonarle de todos modos?"))
+    return { error:{ message:"No se abonó nada. Revisa la recarga pendiente de este cliente." } };
+  return sb.rpc("recargar", { ...datos, p_confirmado:true });
+}
+
 async function recargaRapida(id){
   const capa = document.createElement("div");
   capa.className = "capa-rapida";
@@ -2954,7 +2964,7 @@ async function recargaRapida(id){
     abonar.textContent = "Abonando…";
 
     const nota = (caja.querySelector("#rr-nota").value || "").trim() || "Recarga manual";
-    const { error:err2 } = await sb.rpc("recargar",
+    const { error:err2 } = await abonarAMano(
       { p_usuario: u.id, p_monto: monto, p_concepto: nota });
 
     if(err2){

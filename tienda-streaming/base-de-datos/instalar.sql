@@ -131,6 +131,8 @@ create table if not exists public.movimientos (
   concepto text,
   creado_en timestamptz not null default now()
 );
+-- Lo que el administrador abonó con «Abonar»: sirve para reconocer un pago ya abonado.
+alter table public.movimientos add column if not exists a_mano boolean not null default false;
 
 create table if not exists public.recargas (
   id bigint generated always as identity primary key,
@@ -756,6 +758,15 @@ begin
        where t.id <> p.id and t.usuario_id = p.usuario_id and t.monto = p.monto
          and (t.estado = 'pendiente' or (t.estado = 'aprobada' and t.creado_en > p.creado_en - interval '3 days'))
        order by t.estado = 'aprobada' desc, t.id desc limit 1) o
+   where p.estado = 'pendiente'
+  union all
+  select p.id, 'Ya le abonaste a mano ese mismo monto el ' || o.dia
+    from todas p cross join lateral (
+      select to_char(m.creado_en at time zone public.zona(), 'DD/MM/YYYY') as dia
+        from public.movimientos m
+       where m.usuario_id = p.usuario_id and m.a_mano and m.monto = p.monto
+         and m.creado_en > p.creado_en - interval '3 days'
+       order by m.id desc limit 1) o
    where p.estado = 'pendiente';
 end $function$;
 
@@ -3030,16 +3041,33 @@ end $function$;
 --  FUNCIONES (parte E)
 -- ============================================================
 
-CREATE OR REPLACE FUNCTION public.recargar(p_usuario uuid, p_monto integer, p_concepto text DEFAULT 'Recarga manual'::text)
+-- Si el cliente tiene una recarga pendiente, no abona sin p_confirmado: podría
+-- ser el mismo pago. Las páginas reconocen el código RP001 y le preguntan al administrador.
+drop function if exists public.recargar(uuid, integer, text);
+CREATE OR REPLACE FUNCTION public.recargar(p_usuario uuid, p_monto integer, p_concepto text DEFAULT 'Recarga manual'::text, p_confirmado boolean DEFAULT false)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
+declare v_pendientes text;
 begin
   if not public.soy_admin() then raise exception 'Solo el administrador puede recargar saldo'; end if;
   if p_monto = 0 then raise exception 'El monto no puede ser cero'; end if;
 
+  if p_monto > 0 and not coalesce(p_confirmado, false) then
+    select string_agg('$' || replace(to_char(r.monto, 'FM999,999,999,999'), ',', '.') ||
+                      ' del ' || to_char(r.creado_en at time zone public.zona(), 'DD/MM/YYYY'), ', ' order by r.id desc)
+      into v_pendientes
+      from (select id, monto, creado_en from public.recargas
+             where usuario_id = p_usuario and estado = 'pendiente' order by id desc limit 3) r;
+    if v_pendientes is not null then
+      raise exception using errcode = 'RP001', message =
+        'Este cliente tiene una recarga pendiente: ' || v_pendientes ||
+        '. Si es el mismo pago, no lo abones a mano: apruébala en Recargas, o se le sumará dos veces.';
+    end if;
+  end if;
+
   update public.perfiles set saldo = saldo + p_monto where id = p_usuario;
-  insert into public.movimientos (usuario_id, tipo, monto, concepto)
-  values (p_usuario, case when p_monto > 0 then 'recarga' else 'ajuste' end, p_monto, p_concepto);
+  insert into public.movimientos (usuario_id, tipo, monto, concepto, a_mano)
+  values (p_usuario, case when p_monto > 0 then 'recarga' else 'ajuste' end, p_monto, p_concepto, true);
 
   if p_monto > 0 then
     perform public.cobrar_deudas(p_usuario);
