@@ -118,7 +118,7 @@ Las demás son clientes normales, también tu cuenta de prueba.</div>
   <tr><td><b>País y moneda</b></td><td>Elige tu país en la lista y se llena solo: indicativo, hora y moneda.</td></tr>
   <tr><td><b>Cómo te pagan</b></td><td>Cada forma de pago con su número o llave, y el nombre del titular si quieres. En la tienda sale con botón de copiar.</td></tr>
   <tr><td><b>Ventas y avisos</b></td><td>Descuentos por monto, la recarga mínima y un aviso que sale arriba de la tienda (para promociones).</td></tr>
-  <tr><td><b>Funciones extra</b></td><td>Préstamos, lector de comprobantes, buzón de códigos y clientes de otros países. Vienen apagadas; antes de encender una, lee <a href="GUIA-EXTRAS.html"><code>GUIA-EXTRAS.html</code></a>.</td></tr>
+  <tr><td><b>Funciones extra</b></td><td>Préstamos, lector de comprobantes, buzón de códigos, clientes de otros países y recargas por WhatsApp. Vienen apagadas; antes de encender una, lee <a href="GUIA-EXTRAS.html"><code>GUIA-EXTRAS.html</code></a>.</td></tr>
 </table>
 <h3>Cómo se escriben los descuentos</h3>
 <p>Monto y porcentaje separados por dos puntos, y cada escalón separado por coma. Por ejemplo
@@ -179,10 +179,14 @@ o si algo urgente necesita tu atención. Tócala y te lleva a donde está el pro
 <p>Aquí caen los avisos de pago de tus clientes. Para cada uno: revisa en tu banco o billetera que la plata de verdad llegó, y toca
 <span class="menu">Aprobar</span>. El saldo le entra al cliente al instante. Si no llegó nada, toca <span class="menu">Rechazar</span>.</p>
 <div class="caja mal"><b>Nunca apruebes por una captura.</b> Las capturas se pueden editar. Apruebas solo cuando ves la plata en tu cuenta.</div>
+<p><b>Si una recarga trae ⚠️</b>, puede ser el mismo pago anotado dos veces: la referencia ya está en otra recarga, o ese cliente
+tiene otra por el mismo monto. Busca en tu banco si llegaron los dos pagos; si llegó uno solo, aprueba una y rechaza la otra.
+Las que dicen "por WhatsApp" llegaron por el bot, con su foto.</p>
 <p>En esta misma pestaña está <span class="menu">Abrir o cerrar la tienda</span>. Cerrada, nadie compra ni recarga, pero los que ya te compraron
 siguen viendo sus datos y escribiéndote. Puedes poner un mensaje, como "Volvemos el lunes".</p>
 <p><b>Atajo:</b> cuando el cliente avisa su recarga por WhatsApp, el mensaje trae un enlace al final. Si lo abres con tu cuenta,
-te sale directo la pantalla para abonarle, sin buscarlo. Solo funciona para ti.</p>
+te sale directo la pantalla para abonarle, sin buscarlo. Solo funciona para ti. Si abonas así, rechaza después su aviso
+pendiente en Recargas, para no abonarle dos veces.</p>
 
 <h3>Chat</h3>
 <p>Los clientes te escriben desde la tienda, sin WhatsApp, así que no te lo pueden bloquear. El número rojo en la pestaña dice cuántos
@@ -259,7 +263,7 @@ Las cajas del lector de comprobantes salen en Recargas solo si lo enciendes. Tod
 <details><summary>Un cliente dice que ya pagó y no le llega el saldo</summary>
 <p>Mira en <span class="menu">Recargas</span>. Si su aviso está ahí, revisa tu banco y aprueba. Si no está, pídele que entre a
 <span class="menu">Mi plata</span> y toque <span class="menu">Avisar de mi recarga</span>. Si ya confirmaste el pago por otro lado,
-también puedes abonarle a mano en <span class="menu">Clientes</span>.</p></details>
+también puedes abonarle a mano en <span class="menu">Clientes</span>; si tenía un aviso pendiente, recházalo para no abonar dos veces.</p></details>
 <details><summary>Se cayó una cuenta de mi proveedor</summary>
 <p><span class="menu">Garantías</span> → <span class="menu">Se cayó una cuenta</span>. Luego sube cuentas nuevas de ese producto: los clientes
 afectados se reponen solos desde la tienda. Si la cuenta tenía proveedor marcado, desde el reporte le reclamas con un toque.</p></details>

@@ -21,7 +21,7 @@ describe("catálogo del bot", { concurrency: 3 }, () => {
     await t.directo("update productos set instrucciones = 'texto-solo-para-compradores'");
     const c = await catalogo(t);
     assert.deepEqual(Object.keys(c).sort(),
-      ["abierta", "mensaje_cerrado", "moneda_locale", "moneda_simbolo", "nombre", "productos", "url"]);
+      ["abierta", "cuentas", "mensaje_cerrado", "moneda_locale", "moneda_simbolo", "nombre", "productos", "url"]);
     for (const p of c.productos)
       assert.deepEqual(Object.keys(p).sort(),
         ["dias", "disponible", "id", "nombre", "nota", "pide_correo", "precio", "precio_antes", "tipo"]);

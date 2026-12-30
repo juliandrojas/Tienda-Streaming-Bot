@@ -2,11 +2,12 @@ function endpoint(baseUrl, path, instance) {
   return `${baseUrl.replace(/\/$/, '')}/${path}/${encodeURIComponent(instance)}`;
 }
 
-async function post({ baseUrl, apiKey, instance }, path, body) {
+async function post({ baseUrl, apiKey, instance, signal }, path, body) {
   const response = await fetch(endpoint(baseUrl, path, instance), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: apiKey },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   });
   if (!response.ok) throw new Error(`Evolution API respondió ${response.status}: ${await response.text()}`);
   return response;
@@ -27,14 +28,17 @@ export async function sendList({ number, text, options, ...evolution }) {
 
 const MEDIA_TYPES = { imagen: 'image', video: 'video', documento: 'document', audio: 'document' };
 
-/**
- * Reenvía al tutor un adjunto que el estudiante mandó al bot. Evolution
- * descarga y descifra el archivo con el identificador del mensaje original.
- */
-export async function forwardMedia({ number, attachment, caption, ...evolution }) {
-  const download = await post(evolution, 'chat/getBase64FromMediaMessage', { message: { key: { id: attachment.messageId } }, convertToMp4: false });
+/** Evolution descarga y descifra el archivo con el identificador del mensaje original. */
+export async function downloadMedia({ messageId, ...evolution }) {
+  const download = await post(evolution, 'chat/getBase64FromMediaMessage', { message: { key: { id: messageId } }, convertToMp4: false });
   const media = await download.json();
-  if (!media?.base64) throw new Error('Evolution API no devolvió el contenido del adjunto.');
+  if (typeof media?.base64 !== 'string' || !media.base64) throw new Error('Evolution API no devolvió el contenido del adjunto.');
+  return media;
+}
+
+/** Reenvía al tutor un adjunto que el estudiante mandó al bot. */
+export async function forwardMedia({ number, attachment, caption, ...evolution }) {
+  const media = await downloadMedia({ ...evolution, messageId: attachment.messageId });
   const mimetype = media.mimetype ?? attachment.mimeType ?? 'application/octet-stream';
   const extension = mimetype.split('/')[1]?.split(';')[0] ?? 'bin';
   await post(evolution, 'message/sendMedia', {

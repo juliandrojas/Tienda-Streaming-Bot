@@ -1,3 +1,4 @@
+import { advanceAccount, enterAccount, isAccountStep, isWaitingForPhoto } from './account.js';
 import { advance } from './conversation.js';
 import { SHOP_FLOW, advanceShop, enterShop, simplify } from './shop.js';
 
@@ -27,19 +28,27 @@ function chosenFlow(answer) {
 }
 
 /**
- * Versión de `advance` con menú. `loadCatalog` lee la tienda; si falla, el
- * cliente recibe un aviso y las tutorías siguen funcionando.
+ * Versión de `advance` con menú. `services.loadCatalog` lee la tienda y
+ * `services.account` la cuenta de quien escribe; si fallan, el cliente recibe
+ * un aviso y las tutorías siguen funcionando.
  */
-export async function advanceWithMenu(current, incomingText, settings, attachment, { loadCatalog, onCatalogError }) {
+export async function advanceWithMenu(current, incomingText, settings, attachment, services) {
   const text = incomingText?.trim() ?? '';
   const answer = simplify(text);
 
-  if (!current || MENU_WORDS.includes(answer)) return showMenu();
+  // El texto que acompaña al comprobante no es una orden: "hola" con la foto no la descarta.
+  const isReceipt = Boolean(attachment) && isWaitingForPhoto(current);
+  if (!current || (MENU_WORDS.includes(answer) && !isReceipt)) return showMenu();
   if (current.flow !== MENU_FLOW && current.flow !== SHOP_FLOW) return advance(current, text, settings, attachment);
 
-  if (!text) return { conversation: current, reply: 'Aquí solo puedo leer respuestas escritas. Responde con el número de una opción o escribe *menú*.' };
+  const inAccount = isAccountStep(current);
+  if (!text && !(inAccount && attachment)) return { conversation: current, reply: 'Aquí solo puedo leer respuestas escritas. Responde con el número de una opción o escribe *menú*.' };
 
-  let turn = (catalog) => advanceShop(current, text, catalog);
+  let turn = async () => {
+    if (inAccount) return advanceAccount(current, text, attachment, services, settings);
+    const result = advanceShop(current, text, await services.loadCatalog());
+    return result.openAccount ? enterAccount(services, settings) : result;
+  };
   if (current.flow === MENU_FLOW) {
     const flow = chosenFlow(answer);
     if (!flow) return showMenu('No reconocí esa opción.');
@@ -47,15 +56,13 @@ export async function advanceWithMenu(current, incomingText, settings, attachmen
       const welcome = advance(undefined, text, settings);
       return { ...welcome, reply: `${welcome.reply}\n\n(Si querías otra cosa, escribe *menú*.)` };
     }
-    turn = enterShop;
+    turn = async () => enterShop(await services.loadCatalog());
   }
 
-  let catalog;
   try {
-    catalog = await loadCatalog();
+    return await turn();
   } catch (error) {
-    await onCatalogError?.(error);
+    await services.onCatalogError?.(error);
     return { conversation: current, reply: SHOP_DOWN };
   }
-  return turn(catalog);
 }

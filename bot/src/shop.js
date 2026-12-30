@@ -1,6 +1,7 @@
 /**
  * La tienda dentro del bot: muestra el catálogo, no vende. No conoce WhatsApp
- * ni la base de datos; recibe el catálogo ya leído con bot_catalogo().
+ * ni la base de datos; recibe el catálogo ya leído con bot_catalogo(). El saldo
+ * y las recargas están en account.js.
  *
  * El diálogo guarda en `shop.options` lo que cada número significaba cuando el
  * cliente lo vio. Así, si el catálogo cambia, el número no apunta a otro producto.
@@ -8,6 +9,7 @@
 export const SHOP_FLOW = 'shop';
 
 const STEPS = { TYPES: 'types', PRODUCTS: 'products', PRODUCT: 'product' };
+const ACCOUNT_OPTION = 'account';
 const TYPES = { pantalla: 'Pantallas', cuenta: 'Cuentas completas', servicio: 'Servicios' };
 const BACK_WORDS = ['0', 'volver', 'atras'];
 const HINT_MENU = 'Escribe *menú* para volver al inicio.';
@@ -18,15 +20,16 @@ export function simplify(text) {
   return (text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/[\s.,!?)]+$/, '');
 }
 
-const numbered = (lines) => lines.map((line, index) => `*${index + 1}.* ${line}`).join('\n');
+export const isBack = (answer) => BACK_WORDS.includes(answer);
+export const numbered = (lines) => lines.map((line, index) => `*${index + 1}.* ${line}`).join('\n');
 const availability = (product) => (product.disponible ? 'Disponible' : 'Agotado');
 
-function money(amount, catalog) {
+export function money(amount, catalog) {
   const symbol = catalog.moneda_simbolo ?? '$';
   try { return symbol + Number(amount).toLocaleString(catalog.moneda_locale || 'es-CO'); } catch { return symbol + Number(amount).toLocaleString('es-CO'); }
 }
 
-function closedNotice(catalog) {
+export function closedNotice(catalog) {
   return `La tienda está cerrada por ahora.${catalog.mensaje_cerrado ? ` ${catalog.mensaje_cerrado}` : ''}`;
 }
 
@@ -38,12 +41,12 @@ function state(step, shop) {
 function showTypes(catalog, notice = '') {
   const types = Object.keys(TYPES).filter((type) => catalog.productos.some((product) => product.tipo === type));
   const intro = [notice, catalog.abierta ? '' : `${closedNotice(catalog)} Igual puedes mirar los productos.`].filter(Boolean);
-  if (!types.length) {
-    return { conversation: state(STEPS.TYPES, { options: [] }), reply: [...intro, `Todavía no hay productos para mostrar.`, HINT_MENU].join('\n\n') };
-  }
+  if (!types.length) intro.push('Todavía no hay productos para mostrar.');
+  const options = catalog.cuentas ? [...types, ACCOUNT_OPTION] : types;
+  if (!options.length) return { conversation: state(STEPS.TYPES, { options }), reply: [...intro, HINT_MENU].join('\n\n') };
   return {
-    conversation: state(STEPS.TYPES, { options: types }),
-    reply: [...intro, `*${catalog.nombre}*\n¿Qué quieres ver? Responde con el número.`, numbered(types.map((type) => TYPES[type])), HINT_MENU].join('\n\n')
+    conversation: state(STEPS.TYPES, { options }),
+    reply: [...intro, `*${catalog.nombre}*\n¿Qué quieres ver? Responde con el número.`, numbered(options.map((option) => TYPES[option] ?? 'Mi saldo y recargas')), HINT_MENU].join('\n\n')
   };
 }
 
@@ -80,11 +83,11 @@ function showProduct(product, shop, catalog) {
   return { conversation: state(STEPS.PRODUCT, shop), reply: [facts, buyingHelp(product, catalog), HINT_BACK].join('\n\n') };
 }
 
-export function enterShop(catalog) {
-  return showTypes(catalog);
+export function enterShop(catalog, notice = '') {
+  return showTypes(catalog, notice);
 }
 
-/** Avanza un paso dentro de la tienda. */
+/** Avanza un paso dentro de la tienda. `openAccount` pide pasar a account.js. */
 export function advanceShop(current, text, catalog) {
   const { type, options = [] } = current.shop ?? {};
   const answer = simplify(text);
@@ -92,13 +95,14 @@ export function advanceShop(current, text, catalog) {
   const wrong = 'No reconocí esa opción.';
 
   if (current.step === STEPS.PRODUCTS || current.step === STEPS.PRODUCT) {
-    if (BACK_WORDS.includes(answer)) return current.step === STEPS.PRODUCT ? showProducts(type, catalog) : showTypes(catalog);
+    if (isBack(answer)) return current.step === STEPS.PRODUCT ? showProducts(type, catalog) : showTypes(catalog);
     if (choice === undefined) return showProducts(type, catalog, wrong);
     const product = catalog.productos.find((item) => item.id === choice);
     if (!product) return showProducts(type, catalog, 'Ese producto ya no está en la tienda. Esta es la lista actual.');
     return showProduct(product, { type, options }, catalog);
   }
 
+  if (choice === ACCOUNT_OPTION) return { openAccount: true };
   if (choice !== undefined) return showProducts(choice, catalog);
-  return showTypes(catalog, BACK_WORDS.includes(answer) ? '' : wrong);
+  return showTypes(catalog, isBack(answer) ? '' : wrong);
 }

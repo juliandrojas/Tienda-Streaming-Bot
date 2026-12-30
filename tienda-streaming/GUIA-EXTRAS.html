@@ -73,6 +73,7 @@ desde el panel: <span class="menu">Mi marca → Funciones extra</span>.</p>
     <li><a href="#lector">Recarga automática con lector de comprobantes</a> <span class="etiqueta medio">medio</span></li>
     <li><a href="#buzon">Buzón de códigos por correo</a> <span class="etiqueta dificil">avanzado</span></li>
     <li><a href="#juegos">Juegos</a></li>
+    <li><a href="#whatsapp">Saldo y recargas por WhatsApp</a> <span class="etiqueta medio">medio</span></li>
   </ol>
 </nav>
 
@@ -179,6 +180,20 @@ sin que te tenga que escribir.</p>
 <h2 id="juegos">5. Juegos</h2>
 <p>La base trae dormidas unas funciones de juegos (ruleta y carrera) de una versión anterior, pero <b>esta versión de la
 tienda no trae sus pantallas</b>, así que no hay nada que encender. Quedan apagadas y no afectan en nada.</p>
+
+<h2 id="whatsapp">6. Saldo y recargas por WhatsApp</h2>
+<p>El cliente conecta su WhatsApp con su cuenta y, desde el bot, ve su saldo y manda la foto de su comprobante.
+La recarga te llega a la pestaña <b>Recargas</b> con la foto y <b>siempre espera tu aprobación</b>.</p>
+<p>Necesitas el bot de WhatsApp instalado sobre este mismo proyecto de Supabase, con <code>SHOP_MENU=si</code>.</p>
+<ol>
+  <li>Si tu tienda ya estaba instalada, vuelve a correr <code>instalar.sql</code> y sube las dos páginas nuevas.</li>
+  <li>En <span class="menu">Mi marca → Cómo te pagan</span> pon tus formas de pago. El bot muestra las de tu país.</li>
+  <li>En <span class="menu">Mi marca → Funciones extra</span> enciende <b>Saldo y recargas por WhatsApp</b> y guarda.</li>
+  <li>Pruébalo con una cuenta tuya: en <span class="menu">Mi plata</span> toca <span class="menu">Conectar mi WhatsApp</span> y escribe el código en el bot,
+  en <b>Tienda → Mi saldo y recargas</b>.</li>
+</ol>
+<div class="caja ojo"><b>El código es como una llave.</b> Quien lo escriba en su WhatsApp ve el saldo de esa cuenta. Vence en 10 minutos y sirve una sola vez.
+Nunca le pidas a un cliente que te lo mande. Si alguien conectó un WhatsApp que no reconoce, lo desconecta en Mi plata.</div>
 
 </main>
 </body>

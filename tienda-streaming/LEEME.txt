@@ -7,5 +7,5 @@ Cuando la tienda ya esté funcionando, el MANUAL-DE-USO.html explica
 cómo se maneja en el día a día: el panel pestaña por pestaña y qué
 hacer en cada caso.
 
-Las funciones extra (préstamos, lector de comprobantes, buzón de códigos
-y clientes de otros países) están en GUIA-EXTRAS.html.
+Las funciones extra (préstamos, lector de comprobantes, buzón de códigos,
+clientes de otros países y recargas por WhatsApp) están en GUIA-EXTRAS.html.

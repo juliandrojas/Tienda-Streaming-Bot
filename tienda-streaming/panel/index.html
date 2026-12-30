@@ -85,6 +85,7 @@
   .fila>.quien{min-width:0;flex:1 1 190px}
   .fila .quien strong{display:block;font-size:.96rem;font-weight:750}
   .fila .quien > span{display:block;font-size:.8rem;color:var(--gris);word-break:break-word}
+  .fila .quien > .ojo-recarga{color:inherit;font-weight:700;margin-top:4px}
   .fila>.plata{flex:0 0 auto;text-align:right}
   .plata{font-family:var(--titular);font-weight:400;font-size:1.35rem;letter-spacing:.01em;color:var(--texto);white-space:nowrap;
     box-shadow:inset 0 -.32em 0 rgba(var(--acento-rgb),.38)}
@@ -670,6 +671,11 @@ document.documentElement.setAttribute("data-tema",t);}catch(e){}})();
               <div class="campo"><label for="mk-tope-prestamo">Máximo que se presta</label><input id="mk-tope-prestamo" inputmode="numeric"></div>
               <div class="campo"><label for="mk-tope-interes">Tope legal de interés en tu país (% al mes)</label><input id="mk-tope-interes" inputmode="decimal" placeholder="2.2"></div>
             </div></div></div>
+
+        <div class="mk-modulo"><input type="checkbox" id="mod-whatsapp">
+          <div><b>Saldo y recargas por WhatsApp</b><span>El cliente conecta su WhatsApp con un código y desde el bot ve su
+          saldo y manda su comprobante. Cada recarga queda pendiente hasta que la apruebes. Necesita el bot de WhatsApp
+          instalado con SHOP_MENU encendido.</span></div></div>
 
         <div class="mk-modulo"><input type="checkbox" id="mod-lector">
           <div><b>Recarga automática con lector de comprobantes</b><span>Lee la foto del comprobante con inteligencia
@@ -2214,9 +2220,15 @@ async function cargarRecargas(){
   try{ cargarPermisos(); }catch(err){ console.error("permisos:", err); }
   try{ cargarBloqueados(); }catch(err){ console.error("bloqueados:", err); }
   try{ verEstadoTienda(); }catch(err){ console.error("estado tienda:", err); }
-  const { data, error } = await sb.from("recargas")
+  const [{ data, error }, { data: avisos, error: errAvisos }] = await Promise.all([
+    sb.from("recargas")
     .select("*, perfiles(nombre,email,telefono)")
-    .eq("estado","pendiente").order("creado_en");
+    .eq("estado","pendiente").order("creado_en"),
+    sb.rpc("avisos_de_recargas")
+  ]);
+  /* sin esto se podría abonar dos veces el mismo pago: si falla, que se note */
+  const ojoCon = r => errAvisos ? ["No pude revisar si este pago está repetido. Míralo antes de aprobar."]
+    : (avisos || []).filter(a => a.id === r.id).map(a => a.aviso);
   const pip = $("#pip");
   pip.textContent = data?.length || 0;
   pip.classList.toggle("oculto", !data?.length);
@@ -2227,8 +2239,9 @@ async function cargarRecargas(){
     ? `<div class="caja">` + data.map(r => `<div class="fila">
         <div class="quien">
           <strong>${esc(r.perfiles?.nombre || r.perfiles?.email || "Cliente")}</strong>
-          <span>${esc(r.metodo||"")} · ref ${esc(r.referencia||"sin referencia")} · ${fecha(r.creado_en)}</span>
+          <span>${esc(r.metodo||"")} · ref ${esc(r.referencia||"sin referencia")} · ${fecha(r.creado_en)}${r.mensaje_whatsapp ? " · por WhatsApp" : ""}</span>
           ${queVio(r)}
+          ${ojoCon(r).map(a => `<span class="ojo-recarga">⚠️ ${esc(a)}</span>`).join("")}
         </div>
         <span class="plata">${pesos(r.monto)}</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2245,7 +2258,7 @@ async function cargarRecargas(){
     avisar("Saldo abonado ✅"); cargarRecargas();
   });
   $$("[data-no]").forEach(b => b.onclick = async () => {
-    const { error } = await sb.from("recargas").update({ estado:"rechazada" }).eq("id", +b.dataset.no);
+    const { error } = await sb.rpc("rechazar_recarga", { p_id: +b.dataset.no });
     if(error) return avisar(error.message, true);
     avisar("Recarga rechazada"); cargarRecargas();
   });
@@ -4231,7 +4244,8 @@ const CAMPOS_MARCA = {
   "mk-m2-simbolo": "moneda2_simbolo", "mk-m2-por-dolar": "moneda2_por_dolar"
 };
 const MODULOS_MARCA = { "mod-prestamos": "modulo_prestamos", "mod-lector": "modulo_lector",
-                        "mod-buzon": "modulo_buzon", "mod-exterior": "modulo_exterior" };
+                        "mod-buzon": "modulo_buzon", "mod-exterior": "modulo_exterior",
+                        "mod-whatsapp": "modulo_whatsapp" };
 
 function vistaArchivo(cual, url){
   const img = document.getElementById("mk-" + cual + "-vista");

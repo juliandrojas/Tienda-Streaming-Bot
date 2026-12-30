@@ -38,6 +38,7 @@ En el proyecto de Vercel, abre **Settings → Environment Variables** y crea est
 | `TUTOR_LOCATION` | Dirección de la tutoría | No |
 | `TUTOR_LOCATION_LINK` | Enlace de Google Maps | No |
 | `SHOP_MENU` | `si` para ofrecer también la tienda; vacío para solo tutorías | No |
+| `SHOP_NOTIFY_NUMBER` | Número que recibe un aviso por cada recarga enviada por WhatsApp; vacío, no se avisa | No |
 | `SUPABASE_URL` | URL del proyecto Supabase | No |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave `service_role` de Supabase | Sí |
 | `WEBHOOK_SECRET` | Secreto compartido en `x-webhook-secret` | Sí |

@@ -45,7 +45,7 @@ Para ver la tienda y el panel en tu equipo con datos inventados, crea en Postgre
 2. `npm run desarrollo`: carga la tienda. Repítelo cuando cambie `instalar.sql`; no borra datos.
 3. `npm run servidor`: abre `http://localhost:8787/tienda/` y `http://localhost:8787/panel/`. Las personas de prueba están al inicio de `servidor-local.js`.
 
-Con esa base cargada, `npm run chat` te deja hablar con el bot en la terminal: usa su código real y el catálogo de la base, sin WhatsApp ni internet.
+Con esa base cargada, `npm run chat` te deja hablar con el bot en la terminal: usa su código real y esa base, sin WhatsApp ni internet. Para probar las recargas, enciende **Saldo y recargas por WhatsApp** en el panel (Mi marca), pon una forma de pago inventada, saca el código en la página como Ana o Beto y manda una imagen con `foto C:\ruta\imagen.jpg`.
 
 El servidor local imita solo una parte de Supabase: antes de publicar hay que ensayar en un proyecto de Supabase de prueba.
 
@@ -55,4 +55,4 @@ Nunca se versionan archivos `.env` con valores reales, llaves (`*.key`), datos l
 
 ## Estado
 
-El bot ya puede mostrar el catálogo de la tienda si se enciende `SHOP_MENU` (ver [`bot/README.md`](bot/README.md#menú-tienda-o-tutorías)); todavía no vende ni consulta saldos. Está probado en local, no con WhatsApp ni con un Supabase real. La revisión de seguridad de la tienda está hecha y probada en local; falta ensayarla en un proyecto de Supabase de prueba antes de publicarla.
+Si se enciende `SHOP_MENU`, el bot muestra el catálogo de la tienda y cada cliente puede conectar su WhatsApp, ver su saldo y mandar comprobantes que el administrador aprueba (ver [`bot/README.md`](bot/README.md#menú-tienda-o-tutorías)); todavía no vende. Está probado en local, no con WhatsApp ni con un Supabase real. La revisión de seguridad de la tienda está hecha y probada en local; falta ensayarla en un proyecto de Supabase de prueba antes de publicarla.

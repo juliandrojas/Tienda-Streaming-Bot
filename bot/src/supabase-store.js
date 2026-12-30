@@ -1,6 +1,7 @@
 const DAY = 24 * 60 * 60 * 1000;
 const SESSION_MS = 60 * 60 * 1000;
 const CATALOG_TIMEOUT_MS = 8000;
+const RECEIPT_TIMEOUT_MS = 20000;
 
 /** Quita números de teléfono e identificadores de WhatsApp de un texto de error. */
 export function redactPersonalData(text) {
@@ -172,14 +173,59 @@ export class SupabaseConversationStore {
     return (await response.json()).length > 0;
   }
 
-  /** Lo que el bot muestra de la tienda. Falla pronto: hay un cliente esperando. */
-  async loadCatalog() {
-    const response = await this.request('rpc/bot_catalogo', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS)
+  /** Llama una función bot_* de la tienda. Falla pronto: hay un cliente esperando. */
+  async shopCall(name, args = {}) {
+    const response = await this.request(`rpc/${name}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS)
     }, 'No se pudo leer la tienda:');
-    const catalog = await response.json();
+    return response.json();
+  }
+
+  /** Lo que el bot muestra de la tienda. */
+  async loadCatalog() {
+    const catalog = await this.shopCall('bot_catalogo');
     if (!Array.isArray(catalog?.productos)) throw new Error('La tienda respondió sin catálogo.');
     return catalog;
+  }
+
+  /** Las respuestas sobre la cuenta siempre traen `estado`. */
+  async accountCall(name, args) {
+    const result = await this.shopCall(name, args);
+    if (typeof result?.estado !== 'string') throw new Error(`La tienda respondió sin estado (${name}).`);
+    return result;
+  }
+
+  shopAccount(contact) {
+    return this.accountCall('bot_mi_cuenta', { p_contacto: contact });
+  }
+
+  checkLinkCode(contact, code, messageId) {
+    return this.accountCall('bot_revisar_codigo', { p_contacto: contact, p_codigo: code, p_mensaje: messageId });
+  }
+
+  connectWhatsApp(contact, accepted, messageId) {
+    return this.accountCall('bot_conectar', { p_contacto: contact, p_acepta: accepted, p_mensaje: messageId });
+  }
+
+  requestTopUp({ contact, messageId, amount, method, reference, path, hash }) {
+    return this.accountCall('bot_pedir_recarga', {
+      p_contacto: contact, p_mensaje: messageId, p_monto: amount, p_metodo: method, p_referencia: reference, p_comprobante: path, p_huella: hash
+    });
+  }
+
+  /** Sube la foto a la carpeta privada de comprobantes. Repetirlo deja la misma. */
+  async uploadReceipt(path, bytes, type) {
+    const response = await fetch(`${this.url}/storage/v1/object/comprobantes/${path}`, {
+      method: 'POST', headers: this.headers({ 'Content-Type': type, 'x-upsert': 'true' }), body: bytes, signal: AbortSignal.timeout(RECEIPT_TIMEOUT_MS)
+    });
+    if (!response.ok) throw new Error(`No se pudo guardar el comprobante ${response.status}: ${await response.text()}`);
+  }
+
+  async deleteReceipt(path) {
+    const response = await fetch(`${this.url}/storage/v1/object/comprobantes`, {
+      method: 'DELETE', headers: this.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefixes: [path] }), signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS)
+    });
+    if (!response.ok) throw new Error(`No se pudo borrar un comprobante sobrante (${response.status}).`);
   }
 
   /**

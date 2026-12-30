@@ -19,7 +19,7 @@ Si Evolution API falla al enviar una respuesta, el diálogo vuelve al paso anter
 
 ## Menú: tienda o tutorías
 
-Con `SHOP_MENU=si`, el bot pregunta primero si la persona quiere la **tienda** o una **tutoría**. En la tienda muestra las secciones, los productos con precio y si están disponibles o agotados, y el enlace para comprar en la página. Es solo lectura: no vende, no pide datos de la cuenta ni muestra saldos. Vacío o `no`, el bot solo atiende tutorías.
+Con `SHOP_MENU=si`, el bot pregunta primero si la persona quiere la **tienda** o una **tutoría**. En la tienda muestra las secciones, los productos con precio y si están disponibles o agotados, y el enlace para comprar en la página. Por ahora no vende: las compras se hacen en la página. Si además enciendes las cuentas (ver [Saldo y recargas](#saldo-y-recargas)), cada cliente ve su saldo y manda sus comprobantes. Vacío o `no`, el bot solo atiende tutorías.
 
 Para encenderlo:
 
@@ -33,6 +33,19 @@ Cosas que conviene saber:
 - Cada conversación guarda en qué flujo está (`flow`). Las de tutorías no llevan esa marca, así que las que estén a medias al encender el menú continúan donde iban.
 - El panel `/admin/` y las copias solo incluyen tutorías, no a quien miró la tienda.
 - Si la tienda no responde, el cliente recibe un aviso, el error queda en `webhook_errors` y las tutorías siguen funcionando.
+
+### Saldo y recargas
+
+Se enciende en el panel de la tienda, en **Mi marca → Funciones extra → Saldo y recargas por WhatsApp**. Apagado, la opción no aparece en el bot ni en la página.
+
+1. El cliente entra a la página, abre **Mi plata**, toca **Conectar mi WhatsApp** y recibe un código de 8 números. Sirve una vez y vence en 10 minutos.
+2. En el bot elige **Tienda → Mi saldo y recargas**, escribe el código y confirma que la cuenta es suya.
+3. Desde ahí ve su saldo y sus últimas recargas. Para recargar escribe el monto, manda la foto del comprobante y la referencia, y confirma.
+4. La recarga queda **pendiente** en el panel, con la foto. El saldo solo sube cuando el administrador la aprueba: el bot nunca abona ni usa el lector automático.
+
+Con `SHOP_NOTIFY_NUMBER`, ese número recibe un WhatsApp por cada recarga nueva, sin la foto.
+
+Reglas: un WhatsApp por cuenta y una cuenta por WhatsApp (para cambiarlo, el cliente lo desconecta en la página); 5 códigos malos en una hora obligan a esperar; máximo 3 recargas pendientes por cliente hechas desde el bot; la foto debe ser una imagen de hasta 6 MB, no un PDF, y una foto ya usada se rechaza. Al cliente todavía no se le avisa cuando se aprueba: lo consulta en el bot.
 
 Para probarlo sin WhatsApp, usa `npm run chat` en `tienda-streaming/pruebas` (ver el [README principal](../README.md#probar-la-tienda)).
 
@@ -107,7 +120,7 @@ Cada solicitud confirmada se guarda como una fila propia en `tutoring_requests`.
 
 ## Antes de usarlo con clientes
 
-Supabase almacena por contacto el nombre, necesidad, material, metadatos de los adjuntos, horario, confirmación y fechas, además del estado que permite reanudar el diálogo. Define `TUTOR_NOTIFY_NUMBER` para recibir las solicitudes confirmadas y ajusta `TUTOR_START_HOUR`/`TUTOR_END_HOUR` si tu jornada cambia. Los archivos permanecen en WhatsApp y se reenvían al tutor; la base solo conserva sus metadatos.
+Supabase almacena por contacto el nombre, necesidad, material, metadatos de los adjuntos, horario, confirmación y fechas, además del estado que permite reanudar el diálogo. Define `TUTOR_NOTIFY_NUMBER` para recibir las solicitudes confirmadas y ajusta `TUTOR_START_HOUR`/`TUTOR_END_HOUR` si tu jornada cambia. Los archivos permanecen en WhatsApp y se reenvían al tutor; la base solo conserva sus metadatos. Los comprobantes de la tienda sí se guardan, en la carpeta privada `comprobantes`.
 
 ### Datos personales (Ley 1581 de 2012)
 
@@ -118,6 +131,9 @@ Supabase almacena por contacto el nombre, necesidad, material, metadatos de los 
   ```sql
   delete from public.tutoring_requests where contact = '573000000000@s.whatsapp.net';
   delete from public.conversations where contact = '573000000000@s.whatsapp.net';
+  -- Solo si usas las cuentas de la tienda: desconecta su WhatsApp.
+  delete from public.vinculos_whatsapp where contacto = '573000000000@s.whatsapp.net';
+  delete from public.intentos_codigo_whatsapp where contacto = '573000000000@s.whatsapp.net';
   ```
 
   Las copias de `request_backups` que lo incluyan desaparecen solas en 30 días.

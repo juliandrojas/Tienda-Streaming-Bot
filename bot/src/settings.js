@@ -35,6 +35,7 @@ export function loadConfig(env = process.env) {
     settings: {
       price: env.TUTOR_PRICE ?? 'COP 45.000 por hora',
       tutorNumber: env.TUTOR_NOTIFY_NUMBER,
+      shopNumber: env.SHOP_NOTIFY_NUMBER || undefined,
       privacyPolicyUrl: env.PRIVACY_POLICY_URL || undefined,
       startHour,
       endHour

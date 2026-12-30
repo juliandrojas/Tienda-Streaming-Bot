@@ -706,6 +706,8 @@ body.con-ventana{overflow:hidden}
 .plegable[aria-expanded="true"] svg{transform:rotate(180deg)}
 .cuenta-fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .cuenta-num{font-family:var(--mono);font-weight:400;font-size:1.15rem;letter-spacing:.04em;padding:10px 14px;background:var(--hoja-2);border:var(--b-s) solid var(--linea)}
+.wa-codigo{display:block;margin:12px 0;font-size:1.8rem;letter-spacing:.14em;text-align:center}
+.wa-pasos{margin:0 0 12px;padding-left:20px;font-size:.92rem;font-weight:550}
 .copiar-chico{padding:10px 14px;font-weight:800;background:#000;color:#fff;border:var(--b-s) solid #000}
 [data-tema="oscuro"] .copiar-chico{background:var(--rosa);color:#000}
 .caja-cobro{padding:14px;background:var(--hoja-2);border:var(--b-s) dashed var(--linea);margin-bottom:16px}
@@ -2064,6 +2066,13 @@ window.arteTienda = window.tiendaArte = function(nombre){
               Al avisar te abro WhatsApp con el mensaje ya escrito.
               Solo tienes que adjuntar la foto del comprobante y enviar.</p>
             <div id="tras-aviso"></div>
+          </div>
+
+          <!-- Conectar el WhatsApp con el bot: solo si la tienda lo encendió.
+               Lo pinta pintarWhatsApp() al abrir Mi plata. -->
+          <div class="panel-caja oculto" id="caja-whatsapp">
+            <h3>Mi WhatsApp</h3>
+            <div id="wa-estado"></div>
           </div>
 
           <!-- Préstamo exprés: solo aparece si la persona ya tiene historial
@@ -5397,7 +5406,71 @@ const ETIQUETA_MOV = {
   pago_prestamo:"Pago de deuda", cobro_prestamo:"Te devolvieron"
 };
 
+/* ---------- Conectar mi WhatsApp ----------
+   El cliente saca aquí un código y lo escribe en el bot. Así la tienda sabe
+   que ese WhatsApp es suyo: el teléfono del perfil nadie lo comprueba. */
+let codigoWa = null;   // { codigo, vence } mientras esté vigente
+
+async function pintarWhatsApp(){
+  const caja = $("#caja-whatsapp"), zona = $("#wa-estado");
+  const encendido = !!(MARCA.modulos && MARCA.modulos.whatsapp);
+  caja.classList.toggle("oculto", !encendido);
+  if(!encendido) return;
+
+  const { data, error } = await sb.rpc("mi_whatsapp");
+  if(error){ zona.innerHTML = '<p class="vacio">' + esc(error.message) + "</p>"; return; }
+
+  if(data.conectado){
+    codigoWa = null;
+    zona.innerHTML = '<p class="sub">Conectado ' +
+      (data.termina_en ? "al número que termina en <b>" + esc(data.termina_en) + "</b>" : "a tu WhatsApp") +
+      " desde el " + new Date(data.desde).toLocaleDateString("es-CO", { dateStyle:"medium" }) + ". Desde ese chat puedes ver tu saldo y mandar comprobantes.</p>" +
+      '<p class="sub">Si no lo reconoces o cambiaste de número, desconéctalo.</p>' +
+      '<button class="copiar-chico" id="wa-quitar" type="button">Desconectar</button>';
+    $("#wa-quitar").onclick = async e => {
+      if(!confirm("¿Desconectar ese WhatsApp?\n\nDesde ese chat ya no se podrá ver tu saldo ni recargar.")) return;
+      e.target.disabled = true;
+      const { error } = await sb.rpc("desconectar_mi_whatsapp");
+      if(error){ e.target.disabled = false; return avisar(traducir(error.message), true); }
+      avisar("WhatsApp desconectado");
+      pintarWhatsApp();
+    };
+    return;
+  }
+
+  if(codigoWa && codigoWa.vence > Date.now()){
+    zona.innerHTML = '<b class="cuenta-num wa-codigo">' + esc(codigoWa.codigo.replace(/(\d{4})(\d{4})/, "$1 $2")) + "</b>" +
+      '<ol class="wa-pasos"><li>Escríbele <b>menú</b> al WhatsApp de la tienda.</li>' +
+      "<li>Elige la tienda y luego <b>Mi saldo y recargas</b>.</li>" +
+      "<li>Escribe este código y confirma que es tu cuenta.</li></ol>" +
+      '<p class="sub">Sirve una sola vez, hasta las ' +
+      new Date(codigoWa.vence).toLocaleTimeString("es", { hour:"numeric", minute:"2-digit" }) +
+      ". <b>No se lo des a nadie:</b> quien lo tenga puede ver tu saldo.</p>" +
+      '<button class="btn-rosa" id="wa-listo" type="button">Ya lo confirmé en WhatsApp</button>';
+    $("#wa-listo").onclick = async () => {
+      const antes = codigoWa;
+      await pintarWhatsApp();
+      avisar(antes && !codigoWa ? "WhatsApp conectado ✅" : "Todavía no aparece conectado. Confirma en el chat.", !!codigoWa);
+    };
+    return;
+  }
+
+  codigoWa = null;
+  zona.innerHTML = '<p class="sub">Conéctalo para ver tu saldo y mandar tus comprobantes desde el chat de la tienda.</p>' +
+    '<button class="btn-rosa" id="wa-conectar" type="button">Conectar mi WhatsApp</button>';
+  $("#wa-conectar").onclick = async e => {
+    e.target.disabled = true;
+    const { data, error } = await sb.rpc("crear_codigo_whatsapp");
+    e.target.disabled = false;
+    if(error) return avisar(traducir(error.message), true);
+    codigoWa = { codigo: data.codigo, vence: Date.parse(data.vence_en) };
+    pintarWhatsApp();
+  };
+}
+
 async function cargarBilletera(){
+  pintarWhatsApp().catch(err => console.error("whatsapp:", err));
+
   // número propio
   const { data:mio } = await sb.from("perfiles").select("num_cuenta,saldo").eq("id", yo.id).single();
   if(mio?.num_cuenta){
