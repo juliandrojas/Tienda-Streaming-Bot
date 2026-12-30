@@ -120,6 +120,18 @@ no "en privado no abre 80 ni 443" grep -qE 'web-publico|ufw allow' "$T/registro"
 antes="$(cat "$S/.env" "$R/bot/.env.bot" "$R/bot/.env.evolution" "$T/opt/clave-copias" | sha256sum)"
 tienda instalar >/dev/null 2>&1
 si "repetirla no cambia ninguna llave" test "$antes" = "$(cat "$S/.env" "$R/bot/.env.bot" "$R/bot/.env.evolution" "$T/opt/clave-copias" | sha256sum)"
+B="$R/bot/.env.bot"
+printf '+57 300 111 2233, 573004445566\n' | tienda ensayo > "$T/salida" 2>&1
+si "modo ensayo: guarda los números limpios" test "$(valor BOT_TEST_NUMBERS "$B")" = 573001112233,573004445566
+no "modo ensayo: no muestra los números" grep -q 573004445566 "$T/salida"
+si "modo ensayo: vuelve a encender el bot con el programa nuevo" bash -c "tail -n 1 '$T/registro' | grep -q 'tienda-bot.* up -d --build bot'"
+printf '3001112233\n' | tienda ensayo >/dev/null 2>&1
+printf '\nno\n' | tienda ensayo >/dev/null 2>&1
+si "modo ensayo: un número sin indicativo o no confirmar deja la lista igual" test "$(valor BOT_TEST_NUMBERS "$B")" = 573001112233,573004445566
+tienda instalar >/dev/null 2>&1
+si "modo ensayo: instalar otra vez no lo apaga" test "$(valor BOT_TEST_NUMBERS "$B")" = 573001112233,573004445566
+printf '\nTODOS\n' | tienda ensayo >/dev/null 2>&1
+si "modo ensayo: se apaga escribiendo TODOS" test -z "$(valor BOT_TEST_NUMBERS "$B")"
 no "no usa el puerto 8080 de la VPS" bash -c "cat '$R'/vps/compose.*.yml '$R/vps/tienda.sh' | grep -E '(127.0.0.1|localhost):8080'"
 no "rechaza un Docker Compose viejo" env COMPOSE_V=2.20.0 bash "$R/vps/tienda.sh" instalar
 

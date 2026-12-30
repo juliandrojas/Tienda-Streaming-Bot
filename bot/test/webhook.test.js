@@ -255,3 +255,27 @@ test('reenvía al tutor los archivos del estudiante', async () => {
     assert.equal(media.body.fileName, 'taller.pdf');
   });
 });
+
+test('modo ensayo: contesta a los números de la lista y no toca nada de los demás', async () => {
+  const store = memoryStore();
+  const handler = createEvolutionWebhook({ store, evolution, settings: { price: 'x', testNumbers: ['573001112233'] }, webhookSecret: SECRET, logger: silentLogger });
+  await withFetch(null, async (calls) => {
+    const others = [
+      incoming('E1', 'hola', '573009998877@s.whatsapp.net'),
+      incoming('E2', { imageMessage: { mimetype: 'image/jpeg' } }, '573009998877@s.whatsapp.net'),
+      incoming('E3', 'hola', '123456789012345@lid')
+    ];
+    for (const request of others) {
+      const response = responseRecorder();
+      await handler(request, response);
+      assert.deepEqual([response.code, response.body.ignored], [200, true]);
+    }
+    assert.equal(calls.length, 0);
+    assert.deepEqual([store.state.conversation, store.state.claimed.size, store.state.errors.length], [undefined, 0, 0]);
+
+    const hidden = incoming('E4', 'hola', '123456789012345@lid');
+    hidden.body.data.key.remoteJidAlt = '573001112233@s.whatsapp.net';
+    for (const request of [hidden, incoming('E5', 'hola')]) await handler(request, responseRecorder());
+    assert.equal(calls.filter((call) => call.url.includes('/message/send')).length, 2);
+  });
+});

@@ -336,9 +336,32 @@ evolution() { # evolution MÉTODO ruta [json]   (la llave no se ve en la lista d
     curl -sS --fail-with-body -K - -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} "http://127.0.0.1:8081$2"
 }
 
+# A quién le contesta el bot mientras se prueba con un número que ya usa la gente.
+ensayo() {
+  instalada
+  local n r
+  echo "El bot solo les contestará a los números que escribas. A los demás no les responde."
+  echo "Van con indicativo y separados por comas, como 573001112233. Vacío: contestarles a todos."
+  read -rp "Números: " n
+  n="${n//[[:space:]+()-]/}"
+  if [ -n "$n" ]; then
+    [[ "$n" =~ ^[0-9]{11,15}(,[0-9]{11,15})*$ ]] || fallar "Revisa los números: con indicativo y separados por comas. No cambié nada."
+  else
+    read -rp "Escribe TODOS para que el bot le conteste a cualquiera: " r
+    [ "$r" = TODOS ] || fallar "No cambié nada."
+  fi
+  poner BOT_TEST_NUMBERS "$n" "$ENV_BOT"
+  # --build: un bot sin actualizar no conoce la lista y les contestaría a todos.
+  bot up -d --build bot
+  if [ -n "$n" ]; then decir "Modo ensayo encendido: el bot solo les contesta a esos números."
+  else decir "Modo ensayo apagado: el bot les contesta a todos."; fi
+}
+
 whatsapp() {
   instalada
   echo "Usa un número que NO esté conectado a otro bot: contestarían los dos."
+  if [ -n "$(leer BOT_TEST_NUMBERS "$ENV_BOT")" ]; then echo "Modo ensayo encendido: el bot solo les contesta a los números de la lista."
+  else echo "OJO: el bot les contestará a TODOS los que escriban. Para limitarlo: tienda.sh ensayo"; fi
   if ! evolution GET "/instance/connectionState/$INSTANCIA" >/dev/null 2>&1; then
     decir "Creando la conexión de WhatsApp"
     evolution POST /instance/create "{\"instanceName\":\"$INSTANCIA\",\"integration\":\"WHATSAPP-BAILEYS\",\"qrcode\":false,\"groupsIgnore\":true,\"syncFullHistory\":false}" >/dev/null ||
@@ -520,7 +543,7 @@ privada() {
 
 orden="${1:-}"; [ $# -eq 0 ] || shift
 case "$orden" in
-  instalar|actualizar|admin|whatsapp|claves|estado|registros|copia|restaurar|publicar|privada)
+  instalar|actualizar|admin|ensayo|whatsapp|claves|estado|registros|copia|restaurar|publicar|privada)
     [ "$(id -u)" = 0 ] || fallar "Córrelo con sudo."
     # Dos órdenes a la vez (por ejemplo, la copia de la noche) se estorbarían.
     mkdir -p "$TIENDA_DIR"
@@ -533,6 +556,7 @@ case "$orden" in
 Uso: sudo bash vps/tienda.sh <orden>
   instalar             instala todo en privado (se puede repetir)
   admin CORREO         nombra administrador a una cuenta ya registrada
+  ensayo               elige a qué números les contesta el bot mientras pruebas
   whatsapp             prepara la conexión de WhatsApp
   claves               muestra las claves de los paneles
   estado               servicios, memoria, puertos y copias

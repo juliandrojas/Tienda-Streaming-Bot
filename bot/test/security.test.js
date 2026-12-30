@@ -56,6 +56,14 @@ test('rechaza horas de jornada inválidas en lugar de aceptar cualquier hora', (
   assert.equal(loadConfig({ REQUEST_RETENTION_DAYS: '365' }).retention.requests, 365);
 });
 
+test('modo ensayo: lee los números con espacios o signos y rechaza los dudosos', () => {
+  for (const value of [undefined, '', '  ']) assert.equal(loadConfig({ BOT_TEST_NUMBERS: value }).settings.testNumbers, undefined);
+  assert.deepEqual(loadConfig({ BOT_TEST_NUMBERS: '+57 300 111-2233, 573004445566' }).settings.testNumbers, ['573001112233', '573004445566']);
+  for (const value of ['3001112233', '573001112233,', ',', 'ana', '573001112233;573004445566']) {
+    assert.throws(() => loadConfig({ BOT_TEST_NUMBERS: value }), /BOT_TEST_NUMBERS/, value);
+  }
+});
+
 test('con direccionamiento LID usa el número real si Evolution lo envía', () => {
   const lid = { data: { key: { remoteJid: '123456789@lid', remoteJidAlt: '573001112233@s.whatsapp.net', fromMe: false } } };
   assert.equal(incomingContact(lid), '573001112233@s.whatsapp.net');

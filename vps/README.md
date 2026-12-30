@@ -9,7 +9,7 @@ Instala en un solo servidor la base de datos, la tienda, el panel, el bot y What
 ## Qué necesitas
 
 - Una VPS con Ubuntu 22.04 o superior, o Debian 12 o superior, y 8 GB de memoria. Supabase recomienda 80 GB de disco. Lo mejor es que esté vacía; si ya tiene otras cosas, lee [Si la VPS ya tiene otras cosas](#si-la-vps-ya-tiene-otras-cosas).
-- Para el ensayo, un número de WhatsApp que **no** sea el principal ni esté conectado a otro bot. Evolution se conecta como WhatsApp Web, no por la vía oficial, y WhatsApp puede bloquear el número.
+- Un número de WhatsApp que no esté conectado a otro bot. Para el ensayo, lo mejor es que **no** sea el principal; si lo es, usa el modo ensayo (paso 5). Evolution se conecta como WhatsApp Web, no por la vía oficial, y WhatsApp puede bloquear el número.
 - Para abrir al público, un dominio y un servicio de correo (SMTP).
 
 La IP, las contraseñas y las llaves no se escriben en este repositorio, que es público, ni en chats.
@@ -123,7 +123,8 @@ Los usuarios y claves salen con `bash vps/tienda.sh claves`. Guárdalos en tu ge
 1. Regístrate en la tienda y nómbrate administrador: `bash vps/tienda.sh admin tu-correo@ejemplo.com`
 2. Recarga la tienda con tu cuenta abierta: así queda guardada su dirección, que es la que envía el bot.
 3. En el panel, pon tu marca, los productos y cuentas **inventadas**. Enciende las funciones de WhatsApp en **Mi marca → Funciones extra**.
-4. Prepara WhatsApp con `bash vps/tienda.sh whatsapp` y escanea el código en `http://localhost:8081/manager`.
+4. Si ese número ya lo usan estudiantes o clientes, enciende antes el modo ensayo con `bash vps/tienda.sh ensayo`: el bot solo les contestará a los números que escribas. Los mensajes de los demás igual quedan guardados en Evolution.
+5. Prepara WhatsApp con `bash vps/tienda.sh whatsapp` y escanea el código en `http://localhost:8081/manager`.
 
 Para cambiar algo del bot (precio de la tutoría, número que recibe los avisos), edita el archivo y vuelve a encenderlo:
 
@@ -178,7 +179,7 @@ bash vps/tienda.sh publicar
 
 Pide los dominios y los datos del correo, y saca los certificados de HTTPS. El panel puede quedar solo por el túnel (lo más seguro) o en un tercer dominio. Studio, Evolution y el panel de tutorías nunca se abren a internet.
 
-Al terminar, entra una vez a la dirección nueva con tu cuenta de administrador y prueba el botón de recuperar la contraseña. Antes de vender, borra los clientes, cuentas y saldos inventados.
+Al terminar, entra una vez a la dirección nueva con tu cuenta de administrador y prueba el botón de recuperar la contraseña. Antes de vender, borra los clientes, cuentas y saldos inventados, y apaga el modo ensayo: `bash vps/tienda.sh ensayo`, sin escribir números.
 
 Para volver a cerrarla: `bash vps/tienda.sh privada`.
 

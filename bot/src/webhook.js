@@ -1,7 +1,7 @@
 import { clean } from './account.js';
 import { advance, slotTaken } from './conversation.js';
 import { advanceWithMenu } from './menu.js';
-import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isIncoming, sendList, sendText } from './evolution.js';
+import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isAllowedContact, isIncoming, sendList, sendText } from './evolution.js';
 import { hasValidWebhookSecret } from './security.js';
 import { createCalendarEvent } from './calendar.js';
 import { createPurchaseService } from './purchase.js';
@@ -112,6 +112,11 @@ export function createEvolutionWebhook({ store, evolution, settings, webhookSecr
     if (!isIncoming(req.body)) return res.status(200).json({ ok: true, ignored: true });
 
     const contact = incomingContact(req.body);
+    if (!isAllowedContact(contact, settings.testNumbers)) {
+      // Sin el número en el registro: es de alguien que no participa en el ensayo.
+      if (contact.endsWith('@lid')) logger.error('Modo ensayo: WhatsApp no envió el número de un contacto y no se le contestó.');
+      return res.status(200).json({ ok: true, ignored: true });
+    }
     const message = incomingText(req.body);
     const attachment = incomingAttachment(req.body);
     if (!message && !attachment) return res.status(200).json({ ok: true, ignored: true });

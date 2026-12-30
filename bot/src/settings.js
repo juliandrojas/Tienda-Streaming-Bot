@@ -22,6 +22,20 @@ function switchFrom(env, name) {
 }
 
 /**
+ * Números del modo ensayo. Un número mal escrito detiene el bot: es más seguro
+ * que contestarle a todo el mundo. Sin la variable, el modo está apagado.
+ */
+function testNumbersFrom(env) {
+  const raw = (env.BOT_TEST_NUMBERS ?? '').trim();
+  if (!raw) return undefined;
+  const numbers = raw.split(',').map((number) => number.replace(/[\s+()-]/g, ''));
+  if (!numbers.every((number) => /^\d{11,15}$/.test(number))) {
+    throw new Error('BOT_TEST_NUMBERS debe llevar números con indicativo, separados por comas (ejemplo: 573001112233).');
+  }
+  return numbers;
+}
+
+/**
  * Lee la configuración del bot desde las variables de entorno. Lanza un error
  * claro si una variable tiene un valor inválido, en lugar de aceptar en
  * silencio cualquier horario.
@@ -36,6 +50,7 @@ export function loadConfig(env = process.env) {
       price: env.TUTOR_PRICE ?? 'COP 45.000 por hora',
       tutorNumber: env.TUTOR_NOTIFY_NUMBER,
       shopNumber: env.SHOP_NOTIFY_NUMBER || undefined,
+      testNumbers: testNumbersFrom(env),
       privacyPolicyUrl: env.PRIVACY_POLICY_URL || undefined,
       startHour,
       endHour

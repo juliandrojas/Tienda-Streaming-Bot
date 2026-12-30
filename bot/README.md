@@ -65,6 +65,12 @@ Sobre los cobros:
 
 Para probarlo sin WhatsApp, usa `npm run chat` en `tienda-streaming/pruebas` (ver el [README principal](../README.md#probar-la-tienda)).
 
+## Modo ensayo
+
+Con `BOT_TEST_NUMBERS=573001112233,573004445566` el bot solo les contesta a esos números. A los demás no les responde ni guarda nada en su base, así que se puede probar con un número que ya usan tus estudiantes o clientes. Evolution sí guarda los mensajes que llegan.
+
+Los números llevan indicativo. Si alguno está mal escrito, el bot no enciende y dice por qué, en vez de contestarle a todo el mundo. Vacío, el bot atiende a todos.
+
 ## Instalación local
 
 1. Instala [Node.js 24 o superior](https://nodejs.org/) (Node 20 ya no tiene soporte).

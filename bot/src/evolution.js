@@ -88,6 +88,11 @@ export function incomingContact(payload) {
   return remoteJid;
 }
 
+/** En modo ensayo solo se atiende a los números de la lista; sin lista, a todos. */
+export function isAllowedContact(contact, testNumbers) {
+  return !testNumbers || testNumbers.includes(String(contact).split(/[:@]/)[0]);
+}
+
 /** Texto legible del contacto para el aviso al tutor. */
 export function contactLabel(contact) {
   if (contact?.endsWith('@s.whatsapp.net')) return contact.replace(/@s\.whatsapp\.net$/, '');
