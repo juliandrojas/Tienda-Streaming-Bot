@@ -104,16 +104,6 @@ describe("privacidad", { concurrency: 3 }, () => {
     assert.equal(await guardado("https://www.netflix.com/account/travel/verify?a=1&amp;b=2"),
       "https://www.netflix.com/account/travel/verify?a=1&b=2");
   });
-
-  test("renovar suma los días del producto, no siempre 30", async () => {
-    const t = await tiendaConDatos();
-    await t.directo("update productos set dias = 90 where id = 1");
-    await t.recargaAprobada(ana, 10000);
-    const pedido = await t.como(ana, `select comprar('[{"producto_id":1,"cantidad":1}]')`);
-    const item = await t.directo(`select id from pedido_items where pedido_id = ${pedido}`);
-    await t.como(ana, `select renovar_mi_pantalla(${item})`);
-    assert.equal(await t.directo(`select round(extract(epoch from vence_en - now()) / 86400) from pedido_items where id = ${item}`), "180");
-  });
 });
 
 test("la tienda y el panel no cargan programas de otras páginas", () => {

@@ -8,4 +8,5 @@ cómo se maneja en el día a día: el panel pestaña por pestaña y qué
 hacer en cada caso.
 
 Las funciones extra (préstamos, lector de comprobantes, buzón de códigos,
-clientes de otros países y recargas por WhatsApp) están en GUIA-EXTRAS.html.
+clientes de otros países, y recargas y compras por WhatsApp) están en
+GUIA-EXTRAS.html.

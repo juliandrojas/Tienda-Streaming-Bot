@@ -256,7 +256,7 @@ document.documentElement.setAttribute("data-tema",t);}catch(e){}})();
     <button data-v="productos">Productos</button>
     <button data-v="ventas">Ventas</button>
     <button data-v="codigos">Códigos</button>
-    <button data-v="vencen">Vencen</button>
+    <button data-v="vencen">Vencen <span class="pip oculto" id="pip-ren">0</span></button>
     <button data-v="reportes">Reportes <span class="pip oculto" id="pip-rep">0</span></button>
     <button data-v="garantias">Garantías</button>
     <button data-v="deudas" class="solo-prestamos">Deudas <span class="pip oculto" id="pip-deu">0</span></button>
@@ -677,6 +677,11 @@ document.documentElement.setAttribute("data-tema",t);}catch(e){}})();
           saldo y manda su comprobante. Cada recarga queda pendiente hasta que la apruebes. Necesita el bot de WhatsApp
           instalado con SHOP_MENU encendido.</span></div></div>
 
+        <div class="mk-modulo"><input type="checkbox" id="mod-compras-whatsapp">
+          <div><b>Compras y renovaciones por WhatsApp</b><span>El cliente compra desde el bot con su saldo y ve los datos
+          en Mis compras: las claves no se envían por WhatsApp. Las renovaciones no se cobran hasta que las apruebes en
+          Vencen. Necesita encendida también la opción de arriba.</span></div></div>
+
         <div class="mk-modulo"><input type="checkbox" id="mod-lector">
           <div><b>Recarga automática con lector de comprobantes</b><span>Lee la foto del comprobante con inteligencia
           artificial y abona sola si todo cuadra. Necesita instalar la función "leer-comprobante" y una clave de
@@ -999,6 +1004,9 @@ document.documentElement.setAttribute("data-tema",t);}catch(e){}})();
     </section>
 
     <section id="v-vencen" class="oculto">
+      <h2>Renovaciones pedidas por WhatsApp</h2>
+      <p class="ayuda">Todavía no se cobraron. Confirma la cuenta con tu proveedor y aprueba: ahí se descuenta el saldo y se suman los días.</p>
+      <div id="lista-renovaciones" class="cargando" style="margin-bottom:22px">Cargando…</div>
       <h2>Vencimientos</h2>
       <p class="ayuda">Lo que está por caducar primero. Renueva y se le suman 30 días.</p>
       <div id="lista-vencen" class="cargando">Cargando…</div>
@@ -1171,6 +1179,7 @@ async function revisarSesion(s){
   $("#app").classList.remove("oculto");
   try{ await cargarMarcaPanel(); }catch(err){ console.error("marca:", err); }
   cargarRecargas();
+  cargarRenovaciones();
   cargarProductos();
 
   /* Aviso suave, sin bloquear */
@@ -4122,7 +4131,48 @@ const dias = f => {
   return Math.round((a - b) / 86400000);
 };
 
+/* Lo que los clientes pidieron renovar por el bot: aprobar es lo que cobra */
+async function cargarRenovaciones(){
+  const c = $("#lista-renovaciones"), pip = $("#pip-ren");
+  const { data, error } = await sb.rpc("renovaciones_pendientes");
+  pip.textContent = data?.length || 0;
+  pip.classList.toggle("oculto", !data?.length);
+  c.classList.remove("cargando");
+  if(error) return c.innerHTML = `<p class="vacio">No pude cargar las renovaciones: ${esc(error.message)}</p>`;
+  if(!data?.length) return c.innerHTML = `<p class="vacio">No hay renovaciones por aprobar 👌</p>`;
+
+  c.innerHTML = `<div class="caja">` + data.map(r => {
+    const d = dias(r.vence_en);
+    const ojo = [
+      r.saldo < r.precio ? "No le alcanza el saldo: tiene " + pesos(r.saldo) + "." : "",
+      r.caida ? "Esa cuenta está caída: entrégale otra antes de aprobar." : ""
+    ].filter(Boolean);
+    return `<div class="fila">
+      <div class="quien"><strong>${esc(r.cliente)}</strong>
+        <span>${esc(r.producto)} · ${d < 0 ? `venció hace ${-d} día(s)` : d === 0 ? "vence hoy" : `quedan ${d} día(s)`} · suma ${Number(r.dias)} días</span>
+        <span>${esc([r.correo, r.extra, r.proveedor && "proveedor " + r.proveedor].filter(Boolean).join(" · "))}</span>
+        <span>La pidió el ${fecha(r.pedida)}</span>
+        ${ojo.map(a => `<span class="ojo-recarga">⚠️ ${esc(a)}</span>`).join("")}</div>
+      <span class="plata">${pesos(r.precio)}</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn chico verde" data-renok="${r.id}">Aprobar y cobrar</button>
+        <button class="btn chico fan" data-renno="${r.id}">Rechazar</button>
+      </div></div>`;
+  }).join("") + `</div>`;
+
+  const decidir = (boton, id, funcion, listo) => boton.onclick = async () => {
+    boton.disabled = true;
+    const { error } = await sb.rpc(funcion, { p_id: Number(id) });
+    if(error){ boton.disabled = false; return avisar(error.message, true); }
+    avisar(listo);
+    cargarVencen();
+  };
+  $$("[data-renok]").forEach(b => decidir(b, b.dataset.renok, "aprobar_renovacion", "Renovada y cobrada ✅"));
+  $$("[data-renno]").forEach(b => decidir(b, b.dataset.renno, "rechazar_renovacion", "Renovación rechazada, sin cobro"));
+}
+
 async function cargarVencen(){
+  cargarRenovaciones();
   const c = $("#lista-vencen");
   const { data, error } = await sb.from("pedido_items")
     .select("id,vence_en,productos(nombre),inventario(correo,extra),pedidos(perfiles(nombre,email))")
@@ -4255,7 +4305,8 @@ const CAMPOS_MARCA = {
 };
 const MODULOS_MARCA = { "mod-prestamos": "modulo_prestamos", "mod-lector": "modulo_lector",
                         "mod-buzon": "modulo_buzon", "mod-exterior": "modulo_exterior",
-                        "mod-whatsapp": "modulo_whatsapp" };
+                        "mod-whatsapp": "modulo_whatsapp",
+                        "mod-compras-whatsapp": "modulo_compras_whatsapp" };
 
 function vistaArchivo(cual, url){
   const img = document.getElementById("mk-" + cual + "-vista");

@@ -4,10 +4,15 @@ import { advanceWithMenu } from './menu.js';
 import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isIncoming, sendList, sendText } from './evolution.js';
 import { hasValidWebhookSecret } from './security.js';
 import { createCalendarEvent } from './calendar.js';
+import { createPurchaseService } from './purchase.js';
 import { createAccountService } from './top-up.js';
 
 const MAX_SAVE_ATTEMPTS = 5;
 const MAX_FORWARDED_FILES = 10;
+
+function topUpNotice({ customer, amount, method, reference }) {
+  return `Nueva recarga por aprobar\nCliente: ${clean(customer)}\nMonto: ${Number(amount).toLocaleString('es-CO')}\nMedio: ${clean(method)}\nReferencia: ${reference ?? 'sin referencia'}\nRevisa el pago en tu banco y apruébala en el panel.`;
+}
 
 /**
  * Crea el manejador HTTP independiente de Express o Vercel. Con `loadCatalog`
@@ -28,11 +33,12 @@ export function createEvolutionWebhook({ store, evolution, settings, webhookSecr
     try { await store.logError?.({ source, message: error.message, messageId }); } catch (logFailure) { logger.error('No se pudo registrar el error:', logFailure.message); }
   }
 
-  /** Lo que el menú necesita de la tienda para este mensaje. `newTopUps` reúne las recargas recién anotadas. */
-  function shopServices(contact, messageId, newTopUps) {
+  /** Lo que el menú necesita de la tienda para este mensaje. `notices` reúne los avisos para el administrador. */
+  function shopServices(contact, messageId, notices) {
     const onError = (error) => logError('shop', error, messageId);
-    const account = createAccountService({ store, evolution, contact, messageId, onError, onNewTopUp: (topUp) => newTopUps.push(topUp) });
-    return { loadCatalog, account, onCatalogError: onError };
+    const account = createAccountService({ store, evolution, contact, messageId, onError, onNewTopUp: (topUp) => notices.push({ source: 'notify-top-up', text: topUpNotice(topUp) }) });
+    const purchase = createPurchaseService({ store, contact, messageId, onNotice: (text) => notices.push({ source: 'notify-purchase', text }) });
+    return { loadCatalog, account, purchase, onCatalogError: onError };
   }
 
   async function advanceAndSave(contact, message, attachment, services) {
@@ -69,17 +75,14 @@ export function createEvolutionWebhook({ store, evolution, settings, webhookSecr
     }
   }
 
-  /** Avisa de una recarga por aprobar. Si falla, la recarga igual está en el panel. */
-  async function notifyTopUps(topUps, messageId) {
+  /** Avisa al administrador. Si falla, la recarga, la compra o la renovación igual están en el panel. */
+  async function notifyShop(notices, messageId) {
     if (!settings.shopNumber) return;
-    for (const { customer, amount, method, reference } of topUps) {
+    for (const { source, text } of notices) {
       try {
-        await sendText({
-          ...evolution, number: settings.shopNumber,
-          text: `Nueva recarga por aprobar\nCliente: ${clean(customer)}\nMonto: ${Number(amount).toLocaleString('es-CO')}\nMedio: ${clean(method)}\nReferencia: ${reference ?? 'sin referencia'}\nRevisa el pago en tu banco y apruébala en el panel.`
-        });
+        await sendText({ ...evolution, number: settings.shopNumber, text });
       } catch (error) {
-        await logError('notify-top-up', error, messageId);
+        await logError(source, error, messageId);
       }
     }
   }
@@ -121,11 +124,11 @@ export function createEvolutionWebhook({ store, evolution, settings, webhookSecr
         if (!claimedMessage) return res.status(200).json({ ok: true, ignored: true, duplicate: true });
       }
 
-      const newTopUps = [];
-      const services = loadCatalog ? shopServices(contact, messageId, newTopUps) : null;
+      const notices = [];
+      const services = loadCatalog ? shopServices(contact, messageId, notices) : null;
       const { previous, result, savedVersion } = await advanceAndSave(contact, message, attachment, services);
       try {
-        await notifyTopUps(newTopUps, messageId);
+        await notifyShop(notices, messageId);
         if (result.confirmed) await completeRequest(contact, result.conversation.data, messageId);
         if (result.options) await sendList({ ...evolution, number: contact, text: result.reply, options: result.options });
         else await sendText({ ...evolution, number: contact, text: result.reply });

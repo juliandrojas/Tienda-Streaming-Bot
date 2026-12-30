@@ -213,6 +213,27 @@ export class SupabaseConversationStore {
     });
   }
 
+  quotePurchase(contact, product) {
+    return this.accountCall('bot_cotizar', { p_contacto: contact, p_producto: product });
+  }
+
+  /** Compra una unidad. Repetirlo con el mismo `attempt` devuelve la misma compra. */
+  buyProduct(contact, { client, product, total, attempt, email = null }) {
+    return this.accountCall('bot_comprar', {
+      p_contacto: contact, p_cliente: client, p_producto: product, p_total: total, p_intento: attempt, p_correo: email
+    });
+  }
+
+  renewableItems(contact) {
+    return this.accountCall('bot_renovables', { p_contacto: contact });
+  }
+
+  requestRenewal(contact, { client, item, price, attempt }) {
+    return this.accountCall('bot_pedir_renovacion', {
+      p_contacto: contact, p_cliente: client, p_item: item, p_precio: price, p_intento: attempt
+    });
+  }
+
   /** Sube la foto a la carpeta privada de comprobantes. Repetirlo deja la misma. */
   async uploadReceipt(path, bytes, type) {
     const response = await fetch(`${this.url}/storage/v1/object/comprobantes/${path}`, {

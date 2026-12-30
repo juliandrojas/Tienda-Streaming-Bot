@@ -2913,7 +2913,7 @@ function entrarYa(){
      entró. A algunas personas les aparecían en la portada. */
   try{ document.body.classList.add("dentro"); }catch(err){}
   if(typeof window.entrarTienda === "function") window.entrarTienda();
-  arrancar().catch(err => mostrarFalla("Algo falló al abrir tu cuenta.", err));
+  arrancar().then(comprasDesdeEnlace).catch(err => mostrarFalla("Algo falló al abrir tu cuenta.", err));
   setTimeout(saludar, 900);
   try{
     if(!localStorage.getItem("tienda-bienvenida")){
@@ -3889,6 +3889,15 @@ function diasHasta(f){
 })();
 
 /* ================= MIS COMPRAS ================= */
+/* El bot de WhatsApp manda ?ver=compras. Si hay que entrar primero, el
+   enlace espera a que lo haga. */
+function comprasDesdeEnlace(){
+  if(!yo || new URLSearchParams(location.search).get("ver") !== "compras") return;
+  history.replaceState(null, "", location.pathname);
+  verPestana("compras");
+  llevarALaTienda();
+}
+
 /* Las claves están cifradas en la base: esta función las abre solo para quien
    compró la cuenta y para el administrador. Completa cada cuenta de la lista. */
 async function abrirCuentas(cuentas){
@@ -4053,7 +4062,7 @@ document.addEventListener("click", async e => {
    Motivo: a la tienda no le llegaba ningún aviso cuando alguien renovaba, así
    que no sabía que tenía que volver a pedirle esa cuenta al proveedor. Ahora el
    botón abre el chat con el mensaje escrito y la renovación se hace a mano.
-   La función renovar_mi_pantalla sigue en la base, dormida. */
+   Por el bot de WhatsApp se puede pedir, y se cobra cuando la tienda aprueba. */
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-pedir-renovar]");
   if(!b) return;

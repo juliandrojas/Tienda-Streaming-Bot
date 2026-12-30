@@ -21,7 +21,7 @@ const MAX_REFERENCE = 60;
 export const isAccountStep = (conversation) => conversation?.flow === SHOP_FLOW && Object.values(STEPS).includes(conversation.step);
 export const isWaitingForPhoto = (conversation) => conversation?.flow === SHOP_FLOW && conversation.step === STEPS.PHOTO;
 
-const paragraphs = (...parts) => parts.filter(Boolean).join('\n\n');
+export const paragraphs = (...parts) => parts.filter(Boolean).join('\n\n');
 const screen = (step, topUp, ...parts) => ({
   conversation: { flow: SHOP_FLOW, step, data: {}, shop: topUp ? { topUp } : {} },
   reply: paragraphs(...parts)
@@ -29,7 +29,7 @@ const screen = (step, topUp, ...parts) => ({
 /** Lo escribió otra persona: una sola línea y sin signos que cambien el formato. */
 export const clean = (text, max = 60) => String(text ?? '').replace(/[*_~`\s]+/g, ' ').trim().slice(0, max);
 
-function yesOrNo(answer) {
+export function yesOrNo(answer) {
   if (['1', 'si', 'confirmo', 'correcto'].includes(answer)) return true;
   if (['2', 'no', 'cancelar'].includes(answer)) return false;
   return null;

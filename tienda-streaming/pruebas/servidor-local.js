@@ -334,7 +334,7 @@ async function atender(pedido) {
     return tablas(metodo, resto[0], url, cuerpo, persona, pedido.headers.accept ?? "");
   }
   if (metodo !== "GET") throw new Rechazo(405, "Método no disponible");
-  if (!partes.length) return { ir: "/tienda/" };
+  if (!partes.length) return { ir: "/tienda/" + url.search };
   if (zona !== "tienda" && zona !== "panel") throw new Rechazo(404, "No existe");
   if (partes.length === 1) return url.pathname.endsWith("/") ? { archivo: pagina(zona), tipo: TIPOS[".html"] } : { ir: `/${zona}/` };
   const f = normalize(join(PAGINAS, ...partes));

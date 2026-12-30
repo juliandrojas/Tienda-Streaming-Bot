@@ -1,5 +1,6 @@
 import { advanceAccount, enterAccount, isAccountStep, isWaitingForPhoto } from './account.js';
 import { advance } from './conversation.js';
+import { advancePurchase, enterRenewals, isPurchaseStep, startPurchase } from './purchase.js';
 import { SHOP_FLOW, advanceShop, enterShop, simplify } from './shop.js';
 
 /**
@@ -28,9 +29,10 @@ function chosenFlow(answer) {
 }
 
 /**
- * Versión de `advance` con menú. `services.loadCatalog` lee la tienda y
- * `services.account` la cuenta de quien escribe; si fallan, el cliente recibe
- * un aviso y las tutorías siguen funcionando.
+ * Versión de `advance` con menú. `services.loadCatalog` lee la tienda,
+ * `services.account` la cuenta de quien escribe y `services.purchase` compra y
+ * pide renovaciones; si fallan, el cliente recibe un aviso y las tutorías
+ * siguen funcionando.
  */
 export async function advanceWithMenu(current, incomingText, settings, attachment, services) {
   const text = incomingText?.trim() ?? '';
@@ -46,7 +48,10 @@ export async function advanceWithMenu(current, incomingText, settings, attachmen
 
   let turn = async () => {
     if (inAccount) return advanceAccount(current, text, attachment, services, settings);
+    if (isPurchaseStep(current)) return advancePurchase(current, text, attachment, services, settings);
     const result = advanceShop(current, text, await services.loadCatalog());
+    if (result.buy) return startPurchase(result.buy, services, settings);
+    if (result.openRenewals) return enterRenewals(services, settings);
     return result.openAccount ? enterAccount(services, settings) : result;
   };
   if (current.flow === MENU_FLOW) {

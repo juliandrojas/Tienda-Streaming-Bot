@@ -19,7 +19,7 @@ Si Evolution API falla al enviar una respuesta, el diálogo vuelve al paso anter
 
 ## Menú: tienda o tutorías
 
-Con `SHOP_MENU=si`, el bot pregunta primero si la persona quiere la **tienda** o una **tutoría**. En la tienda muestra las secciones, los productos con precio y si están disponibles o agotados, y el enlace para comprar en la página. Por ahora no vende: las compras se hacen en la página. Si además enciendes las cuentas (ver [Saldo y recargas](#saldo-y-recargas)), cada cliente ve su saldo y manda sus comprobantes. Vacío o `no`, el bot solo atiende tutorías.
+Con `SHOP_MENU=si`, el bot pregunta primero si la persona quiere la **tienda** o una **tutoría**. En la tienda muestra las secciones, los productos con precio y si están disponibles o agotados, y el enlace para comprar en la página. Si además enciendes las cuentas (ver [Saldo y recargas](#saldo-y-recargas)), cada cliente ve su saldo y manda sus comprobantes; con [Compras y renovaciones](#compras-y-renovaciones), también compra desde el bot. Vacío o `no`, el bot solo atiende tutorías.
 
 Para encenderlo:
 
@@ -46,6 +46,22 @@ Se enciende en el panel de la tienda, en **Mi marca → Funciones extra → Sald
 Con `SHOP_NOTIFY_NUMBER`, ese número recibe un WhatsApp por cada recarga nueva, sin la foto.
 
 Reglas: un WhatsApp por cuenta y una cuenta por WhatsApp (para cambiarlo, el cliente lo desconecta en la página); 5 códigos malos en una hora obligan a esperar; máximo 3 recargas pendientes por cliente hechas desde el bot; la foto debe ser una imagen de hasta 6 MB, no un PDF, y una foto ya usada se rechaza. Al cliente todavía no se le avisa cuando se aprueba: lo consulta en el bot.
+
+### Compras y renovaciones
+
+Se encienden aparte, en **Mi marca → Funciones extra → Compras y renovaciones por WhatsApp**, y necesitan encendido también **Saldo y recargas por WhatsApp**. Apagadas, el bot muestra el catálogo y envía a la página.
+
+**Comprar:** el cliente elige un producto, ve el total con su descuento y cómo queda su saldo, y confirma. Compra una unidad por vez. El bot responde con el número del pedido y un enlace a **Mis compras** (`https://tu-tienda/?ver=compras`), donde entra con su cuenta para ver los datos. **Las claves nunca se envían por WhatsApp.** Si el producto se activa en el correo del cliente, el bot lo pide antes de cobrar y lo deja en el chat del panel.
+
+**Renovar:** el bot muestra las cuentas a las que les quedan 7 días o menos y las que vencieron hace 7 días o menos. Pedir la renovación **no cobra**: queda en el panel, en **Vencen**, y al aprobarla se descuenta el saldo y se suman los días del producto. Se cobra el precio que el cliente aceptó, sin el descuento por monto.
+
+Con `SHOP_NOTIFY_NUMBER`, ese número recibe un aviso por cada compra y cada renovación pedida. Al cliente todavía no se le avisa cuando se aprueba o se rechaza.
+
+Sobre los cobros:
+
+- Cada resumen con "¿Lo compro?" tiene un identificador propio, y la base cobra una sola vez por identificador. Repetir el mensaje, responder "1" dos veces o volver a responder después de una falla no cobra de nuevo.
+- Si cambia el precio, se agota, falta saldo o la tienda se cierra antes de confirmar, no se cobra y el bot lo explica.
+- La lógica está en [`src/purchase.js`](src/purchase.js) y en las funciones `bot_cotizar`, `bot_comprar`, `bot_renovables` y `bot_pedir_renovacion` de `instalar.sql`.
 
 Para probarlo sin WhatsApp, usa `npm run chat` en `tienda-streaming/pruebas` (ver el [README principal](../README.md#probar-la-tienda)).
 
@@ -98,6 +114,7 @@ Al confirmar, el bot reenvía al tutor los archivos del estudiante (hasta 10) co
 - `src/conversation.js`: mensajes, preguntas y reglas de cada etapa de las tutorías.
 - `src/menu.js`: menú inicial y paso de un flujo a otro.
 - `src/shop.js`: textos y pasos de la tienda.
+- `src/purchase.js`: textos y pasos de las compras y renovaciones.
 - `.env`: tarifa y credenciales de Evolution API; nunca publiques este archivo.
 - `src/evolution.js`: adaptación a una versión distinta de Evolution API.
 
