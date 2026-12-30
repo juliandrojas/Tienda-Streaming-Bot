@@ -18,6 +18,10 @@ services:
         condition: service_healthy
     environment:
       ENABLE_IMAGE_TRANSFORMATION: "false"
+    # La primera vez prepara sus tablas y puede pasar de los 25 segundos que
+    # da Supabase: sin esto, la instalación se detiene aunque todo esté bien.
+    healthcheck:
+      start_period: 120s
 
   functions:
     env_file:

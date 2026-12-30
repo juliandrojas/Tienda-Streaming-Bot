@@ -2780,6 +2780,7 @@ function traducir(m = ""){
   if(t.includes("already registered") || t.includes("already been registered")) return "Ese correo ya tiene cuenta";
   if(t.includes("password should be")) return "La contraseña debe tener al menos 6 caracteres";
   if(t.includes("unable to validate email")) return "Revisa el correo, algo no cuadra";
+  if(t.includes("out of range")) return "Ese número es demasiado grande. Revisa el monto";
   if(t.includes("saldo insuficiente")) return m;
   return m;
 }
