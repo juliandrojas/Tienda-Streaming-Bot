@@ -137,7 +137,7 @@ El bot usa Supabase en local y en producción para que el estado sobreviva entre
 - Para crear un evento de una hora automáticamente al confirmar, configura `GOOGLE_CALENDAR_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_REFRESH_TOKEN`. El calendario debe estar compartido con la cuenta que autorizó el token. Sin estas variables, la agenda sigue funcionando y el panel marcará el evento como pendiente.
 - Los fallos del webhook se guardan en `webhook_errors` sin secretos, cuerpos de mensajes ni números de teléfono (se reemplazan por `[número]`). Vercel ejecuta una copia diaria a las 6:00 UTC en `request_backups`; el botón del panel permite crear una adicional. Configura `CRON_SECRET` en Vercel. En Docker, el servidor hace la misma tarea cada 24 horas.
 
-Aplica `supabase/migrations/20260918110000_add_operations_tables.sql` y `supabase/migrations/20261130120000_add_tutoring_requests.sql` si la base ya existe, o ejecuta `supabase/schema.sql` en una instalación nueva. **Aplica la migración de `tutoring_requests` antes de desplegar el código nuevo:** sin esa tabla, las confirmaciones fallan.
+Aplica `supabase/migrations/20260918110000_add_operations_tables.sql`, `supabase/migrations/20261130120000_add_tutoring_requests.sql` y `supabase/migrations/20261230160000_grant_service_role.sql` si la base ya existe, o ejecuta `supabase/schema.sql` en una instalación nueva. **Aplica la migración de `tutoring_requests` antes de desplegar el código nuevo:** sin esa tabla, las confirmaciones fallan.
 
 Cada solicitud confirmada se guarda como una fila propia en `tutoring_requests`. La tabla `conversations` solo guarda el diálogo en curso, así que si el estudiante escribe *hola* o *inicio* después de confirmar, su solicitud anterior se conserva.
 

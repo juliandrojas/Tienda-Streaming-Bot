@@ -4121,6 +4121,13 @@ grant select, insert, update, delete on public.ruleta_tiradas     to authenticat
 grant select, insert, update, delete on public.solicitudes_codigos to authenticated;
 grant select                         on public.vistas_codigo      to authenticated;
 
+-- El servidor (service_role): lo que tocan directamente las funciones
+-- leer-comprobante y entro-correo. No todos los Supabase se lo dan de fábrica.
+grant select         on public.admins, public.ajustes to service_role;
+grant select, insert on public.lecturas_comprobante   to service_role;
+grant insert         on public.recargas               to service_role;
+grant insert         on public.correos_entrantes      to service_role;
+
 -- ---------- reglas por fila ----------
 -- ajustes: SOLO el administrador. Lo público sale por marca_publica().
 -- (En la versión original cualquier cliente con sesión podía leer

@@ -68,3 +68,8 @@ create table if not exists public.tutoring_requests (
 create index if not exists tutoring_requests_created_at_idx on public.tutoring_requests (created_at desc);
 create index if not exists tutoring_requests_scheduled_at_idx on public.tutoring_requests (scheduled_at);
 alter table public.tutoring_requests enable row level security;
+
+-- El bot entra con service_role. No todos los Supabase le dan permiso de fábrica
+-- sobre las tablas nuevas: sin esto, el bot recibe un error 403 y no contesta.
+grant select, insert, update, delete on public.conversations, public.processed_messages,
+  public.webhook_errors, public.request_backups, public.tutoring_requests to service_role;

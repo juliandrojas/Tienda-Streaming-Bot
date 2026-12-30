@@ -6,12 +6,14 @@
 -- ============================================================
 
 -- ---------- permisos de fábrica ----------
--- Supabase da permisos de fábrica sobre todo lo que se crea en public.
--- Se imita para comprobar que instalar.sql de verdad los quita.
+-- Unos Supabase dan permisos de fábrica sobre todo lo que se crea en public
+-- y otros no dan ninguno (así llegó el de la VPS). Se imita lo peor de los dos:
+-- a los clientes se les da todo, para comprobar que instalar.sql lo quita, y al
+-- servidor nada sobre las tablas, para comprobar que recibe lo que necesita.
 alter default privileges in schema public
-  grant all on tables to anon, authenticated, service_role;
+  grant all on tables to anon, authenticated;
 alter default privileges in schema public
-  grant all on sequences to anon, authenticated, service_role;
+  grant all on sequences to anon, authenticated;
 alter default privileges in schema public
   grant execute on functions to anon, authenticated, service_role;
 
