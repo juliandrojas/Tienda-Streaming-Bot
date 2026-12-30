@@ -14,13 +14,17 @@ if (!configurationError) {
   try { config = loadConfig(); } catch (error) { configurationError = error.message; }
 }
 
-const handler = !configurationError && supabaseUrl && supabaseServiceRoleKey
+const store = supabaseUrl && supabaseServiceRoleKey
+  ? new SupabaseConversationStore({ url: supabaseUrl, serviceRoleKey: supabaseServiceRoleKey })
+  : null;
+const handler = !configurationError && store
   ? createEvolutionWebhook({
-      store: new SupabaseConversationStore({ url: supabaseUrl, serviceRoleKey: supabaseServiceRoleKey }),
+      store,
       settings: config.settings,
       evolution: config.evolution,
       webhookSecret: config.webhookSecret,
-      calendar: config.calendar
+      calendar: config.calendar,
+      loadCatalog: config.shopMenu ? () => store.loadCatalog() : undefined
     })
   : null;
 

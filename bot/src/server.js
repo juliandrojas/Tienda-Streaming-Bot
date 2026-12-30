@@ -17,7 +17,7 @@ const required = [
 const missing = required.filter((key) => !process.env[key]);
 if (missing.length) throw new Error(`Faltan variables en .env: ${missing.join(', ')}. Copia .env.example como .env.`);
 
-const { settings, evolution, calendar, webhookSecret } = loadConfig();
+const { settings, evolution, calendar, webhookSecret, shopMenu } = loadConfig();
 const store = new SupabaseConversationStore({
   url: process.env.SUPABASE_URL,
   serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -34,7 +34,7 @@ app.post(
   '/webhook/evolution',
   (req, res, next) => (hasValidWebhookSecret(req, webhookSecret) ? next() : res.status(401).json({ ok: false, error: 'Webhook no autorizado.' })),
   express.json({ limit: '4mb' }),
-  createEvolutionWebhook({ store, evolution, settings, webhookSecret, calendar })
+  createEvolutionWebhook({ store, evolution, settings, webhookSecret, calendar, loadCatalog: shopMenu ? () => store.loadCatalog() : undefined })
 );
 
 app.use('/admin', express.static(fileURLToPath(new URL('../public/admin', import.meta.url))));

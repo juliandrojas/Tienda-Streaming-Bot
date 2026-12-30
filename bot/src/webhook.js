@@ -1,4 +1,5 @@
 import { advance, slotTaken } from './conversation.js';
+import { advanceWithMenu } from './menu.js';
 import { contactLabel, forwardMedia, incomingAttachment, incomingContact, incomingMessageId, incomingText, isIncoming, sendList, sendText } from './evolution.js';
 import { hasValidWebhookSecret } from './security.js';
 import { createCalendarEvent } from './calendar.js';
@@ -7,7 +8,9 @@ const MAX_SAVE_ATTEMPTS = 5;
 const MAX_FORWARDED_FILES = 10;
 
 /**
- * Crea el manejador HTTP independiente de Express o Vercel.
+ * Crea el manejador HTTP independiente de Express o Vercel. Con `loadCatalog`
+ * (la lectura de la tienda) ofrece el menú "Tienda o Tutorías"; sin él, el bot
+ * solo atiende tutorías.
  *
  * Orden de las operaciones:
  * 1. Se lee el diálogo, se avanza y se guarda con bloqueo optimista. Si otro
@@ -17,16 +20,21 @@ const MAX_FORWARDED_FILES = 10;
  * 3. Si un efecto falla, se restaura el diálogo anterior y se libera el mensaje
  *    para que el reintento de Evolution lo procese desde el mismo punto.
  */
-export function createEvolutionWebhook({ store, evolution, settings, webhookSecret, calendar, logger = console }) {
+export function createEvolutionWebhook({ store, evolution, settings, webhookSecret, calendar, loadCatalog, logger = console }) {
   async function logError(source, error, messageId) {
     logger.error(`[${source}]`, error.message);
     try { await store.logError?.({ source, message: error.message, messageId }); } catch (logFailure) { logger.error('No se pudo registrar el error:', logFailure.message); }
   }
 
-  async function advanceAndSave(contact, message, attachment) {
+  function nextTurn(previous, message, attachment, messageId) {
+    if (!loadCatalog) return advance(previous, message, settings, attachment);
+    return advanceWithMenu(previous, message, settings, attachment, { loadCatalog, onCatalogError: (error) => logError('shop', error, messageId) });
+  }
+
+  async function advanceAndSave(contact, message, attachment, messageId) {
     for (let attempt = 1; attempt <= MAX_SAVE_ATTEMPTS; attempt += 1) {
       const { conversation: previous, version } = await store.load(contact);
-      let result = advance(previous, message, settings, attachment);
+      let result = await nextTurn(previous, message, attachment, messageId);
       if (result.slot && await store.isSlotTaken(result.slot, contact)) result = slotTaken(result.conversation);
       const savedVersion = await store.save(contact, result.conversation, version);
       if (savedVersion !== null) return { previous, result, savedVersion };
@@ -92,7 +100,7 @@ export function createEvolutionWebhook({ store, evolution, settings, webhookSecr
         if (!claimedMessage) return res.status(200).json({ ok: true, ignored: true, duplicate: true });
       }
 
-      const { previous, result, savedVersion } = await advanceAndSave(contact, message, attachment);
+      const { previous, result, savedVersion } = await advanceAndSave(contact, message, attachment, messageId);
       try {
         if (result.confirmed) await completeRequest(contact, result.conversation.data, messageId);
         if (result.options) await sendList({ ...evolution, number: contact, text: result.reply, options: result.options });

@@ -3469,6 +3469,37 @@ AS $function$
   select coalesce((select valor from public.ajustes where clave = 'url_tienda'), '')
 $function$;
 
+-- Lo que el bot de WhatsApp muestra de la tienda. Solo lee, y solo la usa el
+-- servidor (service_role). Nunca incluye correos, claves, cantidades ni clientes.
+CREATE OR REPLACE FUNCTION public.bot_catalogo()
+ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+  with marca as (select public.marca_publica() as m)
+  select jsonb_build_object(
+    'nombre',          m->>'nombre',
+    'moneda_simbolo',  m->>'moneda_simbolo',
+    'moneda_locale',   m->>'moneda_locale',
+    'abierta',         public.tienda_abierta(),
+    'mensaje_cerrado', coalesce(public.estado_tienda()->>'mensaje', ''),
+    'url',             public.url_tienda(),
+    'productos', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'id',           p.id,
+               'nombre',       p.nombre,
+               'tipo',         p.tipo,
+               'precio',       p.precio,
+               'precio_antes', case when p.precio_antes > p.precio then p.precio_antes end,
+               'nota',         coalesce(p.nota, ''),
+               'dias',         p.dias,
+               'pide_correo',  p.pide_correo,
+               'disponible',   exists (select 1 from public.inventario i
+                                        where i.producto_id = p.id and i.estado = 'disponible')
+             ) order by p.orden, p.id), '[]'::jsonb)
+        from public.productos p
+       where p.activo))
+    from marca
+$function$;
+
 CREATE OR REPLACE FUNCTION public.vigilar_correo_entrante()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
@@ -3702,7 +3733,7 @@ grant execute on function public.estado_tienda()                     to anon, au
 grant execute on function public.tienda_abierta()                    to anon, authenticated;
 
 -- Con sesión (cada función comprueba por dentro si eres el dueño o el administrador)
--- OJO: recarga_automatica, recalcular_tramo y costo_de_pantalla NO van en esta lista. No comprueban
+-- OJO: recarga_automatica, recalcular_tramo, costo_de_pantalla y las bot_* NO van en esta lista. No comprueban
 -- quién llama, así que solo las usan el servidor y otras funciones de la base.
 do $$
 declare f record;

@@ -55,11 +55,14 @@ No compartas ni subas el archivo `.env` a GitHub.
 
 El estudiante puede escribir `inicio`, `hola` o `menu` para comenzar una solicitud nueva. Es útil si se equivoca o quiere pedir otra tutoría.
 
+Si enciendes `SHOP_MENU`, esas palabras muestran antes un menú para elegir entre la tienda y las tutorías. Lo explica el [README del bot](../README.md#menú-tienda-o-tutorías).
+
 ## Archivos importantes
 
 | Archivo | Función |
 | --- | --- |
 | `src/conversation.js` | Contiene las preguntas, respuestas y reglas del flujo. |
+| `src/menu.js` y `src/shop.js` | Menú inicial y catálogo de la tienda (opcionales). |
 | `src/server.js` | Recibe el webhook y coordina la respuesta. |
 | `src/evolution.js` | Envía mensajes a Evolution API y lee los mensajes entrantes. |
 | `src/supabase-store.js` | Guarda de forma persistente el paso y los datos de cada contacto en Supabase. |

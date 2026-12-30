@@ -1,4 +1,4 @@
-# Kazu Bot — tutorías por WhatsApp
+# Kazu Bot — tutorías y tienda por WhatsApp
 
 Este proyecto es un bot inicial para WhatsApp conectado a **Evolution API**. Guía a cada persona de forma ordenada: contacto → necesidad → material → recomendación → tarifa → disponibilidad → confirmación. Usa listas de WhatsApp para decisiones frecuentes, registra adjuntos y avisa al tutor cuando se confirma una solicitud.
 
@@ -13,9 +13,28 @@ WhatsApp no llama directamente a nuestro código. Evolution API mantiene la cone
 
 El servidor identifica al contacto, lee en qué paso está y guarda el avance en Supabase. Después pide a Evolution API que envíe la siguiente pregunta. Así, cada número puede estar en una etapa distinta sin mezclarse con los demás, incluso después de reiniciar o desplegar una actualización.
 
-Un contacto nuevo siempre recibe primero la bienvenida con el aviso de tratamiento de datos. `inicio`, `hola` o `menu` reinician una conversación sin borrar las solicitudes ya confirmadas. Se ignoran los grupos, los estados de WhatsApp (`status@broadcast`), las listas de difusión, los canales y los mensajes enviados por tu propio número, para prevenir bucles.
+Un contacto nuevo siempre recibe primero la bienvenida con el aviso de tratamiento de datos (o el menú, si está encendido; ver abajo). `inicio`, `hola` o `menu` reinician una conversación sin borrar las solicitudes ya confirmadas. Se ignoran los grupos, los estados de WhatsApp (`status@broadcast`), las listas de difusión, los canales y los mensajes enviados por tu propio número, para prevenir bucles.
 
 Si Evolution API falla al enviar una respuesta, el diálogo vuelve al paso anterior y el reintento lo procesa de nuevo. Si llegan varios mensajes del mismo contacto a la vez (por ejemplo, tres fotos), cada uno se aplica sobre el anterior gracias a un número de versión en la tabla `conversations`.
+
+## Menú: tienda o tutorías
+
+Con `SHOP_MENU=si`, el bot pregunta primero si la persona quiere la **tienda** o una **tutoría**. En la tienda muestra las secciones, los productos con precio y si están disponibles o agotados, y el enlace para comprar en la página. Es solo lectura: no vende, no pide datos de la cuenta ni muestra saldos. Vacío o `no`, el bot solo atiende tutorías.
+
+Para encenderlo:
+
+1. La base de la tienda ([`instalar.sql`](../tienda-streaming/base-de-datos/instalar.sql)) y la del bot ([`schema.sql`](supabase/schema.sql)) deben estar en el mismo proyecto de Supabase. Si la tienda ya estaba instalada, vuelve a ejecutar `instalar.sql`: agrega la función `bot_catalogo()` y no borra datos.
+2. Abre la página de la tienda una vez con la cuenta de administrador: así queda guardada su dirección, que es el enlace que envía el bot. Se guarda solo el dominio, sin carpetas: la tienda debe abrir en la raíz (`https://tienda.ejemplo.com`, no `https://ejemplo.com/tienda/`).
+3. Define `SHOP_MENU=si` y reinicia o vuelve a desplegar el bot.
+
+Cosas que conviene saber:
+
+- `menú`, `inicio` y `hola` llevan al menú desde cualquier punto. Una tutoría sin confirmar se descarta, como siempre; las confirmadas se conservan.
+- Cada conversación guarda en qué flujo está (`flow`). Las de tutorías no llevan esa marca, así que las que estén a medias al encender el menú continúan donde iban.
+- El panel `/admin/` y las copias solo incluyen tutorías, no a quien miró la tienda.
+- Si la tienda no responde, el cliente recibe un aviso, el error queda en `webhook_errors` y las tutorías siguen funcionando.
+
+Para probarlo sin WhatsApp, usa `npm run chat` en `tienda-streaming/pruebas` (ver el [README principal](../README.md#probar-la-tienda)).
 
 ## Instalación local
 
@@ -63,7 +82,9 @@ Al confirmar, el bot reenvía al tutor los archivos del estudiante (hasta 10) co
 
 ## Dónde modificar el comportamiento
 
-- `src/conversation.js`: mensajes, preguntas y reglas de cada etapa.
+- `src/conversation.js`: mensajes, preguntas y reglas de cada etapa de las tutorías.
+- `src/menu.js`: menú inicial y paso de un flujo a otro.
+- `src/shop.js`: textos y pasos de la tienda.
 - `.env`: tarifa y credenciales de Evolution API; nunca publiques este archivo.
 - `src/evolution.js`: adaptación a una versión distinta de Evolution API.
 

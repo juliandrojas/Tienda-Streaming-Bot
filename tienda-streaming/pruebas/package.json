@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test --test-isolation=none",
     "desarrollo": "node cargar-desarrollo.js",
-    "servidor": "node servidor-local.js"
+    "servidor": "node servidor-local.js",
+    "chat": "node chat-local.js"
   },
   "engines": {
     "node": ">=24"

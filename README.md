@@ -1,12 +1,12 @@
 # Tienda de streaming + bot de WhatsApp
 
-Repositorio unido de dos proyectos que hoy funcionan por separado. El objetivo es que un solo bot de WhatsApp venda por la tienda y coordine tutorías.
+Un bot de WhatsApp y una tienda de streaming en un mismo repositorio. El objetivo es que un solo bot venda por la tienda y coordine tutorías. Hoy el bot coordina tutorías y muestra el catálogo; las compras se hacen en la página.
 
 ## Estructura
 
 | Carpeta | Qué contiene | Tecnología |
 | --- | --- | --- |
-| [`bot/`](bot/) | Bot de WhatsApp que coordina tutorías | Node.js 24 o superior, Evolution API, Supabase |
+| [`bot/`](bot/) | Bot de WhatsApp que coordina tutorías y muestra el catálogo de la tienda | Node.js 24 o superior, Evolution API, Supabase |
 | [`tienda-streaming/`](tienda-streaming/) | Tienda, panel de administración, base de datos y funciones (versión 2.0) | HTML/JS, Supabase |
 
 Dentro de `tienda-streaming/`:
@@ -45,7 +45,9 @@ Para ver la tienda y el panel en tu equipo con datos inventados, crea en Postgre
 2. `npm run desarrollo`: carga la tienda. Repítelo cuando cambie `instalar.sql`; no borra datos.
 3. `npm run servidor`: abre `http://localhost:8787/tienda/` y `http://localhost:8787/panel/`. Las personas de prueba están al inicio de `servidor-local.js`.
 
-Este servidor imita solo una parte de Supabase: antes de publicar hay que ensayar en un proyecto de Supabase de prueba.
+Con esa base cargada, `npm run chat` te deja hablar con el bot en la terminal: usa su código real y el catálogo de la base, sin WhatsApp ni internet.
+
+El servidor local imita solo una parte de Supabase: antes de publicar hay que ensayar en un proyecto de Supabase de prueba.
 
 ## Secretos
 
@@ -53,4 +55,4 @@ Nunca se versionan archivos `.env` con valores reales, llaves (`*.key`), datos l
 
 ## Estado
 
-Los dos proyectos están juntos, pero todavía no están conectados entre sí. La revisión de seguridad de la tienda está hecha y probada en local; falta ensayarla en un proyecto de Supabase de prueba antes de publicarla o conectarla al bot.
+El bot ya puede mostrar el catálogo de la tienda si se enciende `SHOP_MENU` (ver [`bot/README.md`](bot/README.md#menú-tienda-o-tutorías)); todavía no vende ni consulta saldos. Está probado en local, no con WhatsApp ni con un Supabase real. La revisión de seguridad de la tienda está hecha y probada en local; falta ensayarla en un proyecto de Supabase de prueba antes de publicarla.

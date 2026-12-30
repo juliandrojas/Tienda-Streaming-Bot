@@ -14,6 +14,13 @@ function daysFrom(env, name) {
   return value;
 }
 
+function switchFrom(env, name) {
+  const value = (env[name] ?? '').trim().toLowerCase();
+  if (['', 'no', 'false', '0'].includes(value)) return false;
+  if (['si', 'sí', 'true', '1'].includes(value)) return true;
+  throw new Error(`${name} debe ser "si" o "no" (valor actual: "${env[name]}").`);
+}
+
 /**
  * Lee la configuración del bot desde las variables de entorno. Lanza un error
  * claro si una variable tiene un valor inválido, en lugar de aceptar en
@@ -40,6 +47,7 @@ export function loadConfig(env = process.env) {
       clientSecret: env.GOOGLE_CLIENT_SECRET,
       refreshToken: env.GOOGLE_REFRESH_TOKEN
     },
+    shopMenu: switchFrom(env, 'SHOP_MENU'),
     webhookSecret: env.WEBHOOK_SECRET,
     retention: { requests: daysFrom(env, 'REQUEST_RETENTION_DAYS') }
   };

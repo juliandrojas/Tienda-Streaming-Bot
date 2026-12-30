@@ -1,5 +1,6 @@
 const DAY = 24 * 60 * 60 * 1000;
 const SESSION_MS = 60 * 60 * 1000;
+const CATALOG_TIMEOUT_MS = 8000;
 
 /** Quita números de teléfono e identificadores de WhatsApp de un texto de error. */
 export function redactPersonalData(text) {
@@ -171,11 +172,24 @@ export class SupabaseConversationStore {
     return (await response.json()).length > 0;
   }
 
-  /** Solicitudes confirmadas más los diálogos que siguen en curso. */
+  /** Lo que el bot muestra de la tienda. Falla pronto: hay un cliente esperando. */
+  async loadCatalog() {
+    const response = await this.request('rpc/bot_catalogo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS)
+    }, 'No se pudo leer la tienda:');
+    const catalog = await response.json();
+    if (!Array.isArray(catalog?.productos)) throw new Error('La tienda respondió sin catálogo.');
+    return catalog;
+  }
+
+  /**
+   * Solicitudes confirmadas más los diálogos de tutorías en curso. Los del menú
+   * y la tienda llevan `flow` y se dejan fuera: no son solicitudes.
+   */
   async listRequests() {
     const [confirmedResponse, pendingResponse] = await Promise.all([
       fetch(`${this.url}/rest/v1/tutoring_requests?select=id,contact,name,need,material,availability,scheduled_at,confirmed_at,calendar_event_id,updated_at&order=updated_at.desc&limit=100`, { headers: this.headers() }),
-      fetch(`${this.url}/rest/v1/conversations?confirmed=eq.false&select=contact,name,need,material,availability,scheduled_at,updated_at&order=updated_at.desc&limit=100`, { headers: this.headers() })
+      fetch(`${this.url}/rest/v1/conversations?confirmed=eq.false&conversation->>flow=is.null&select=contact,name,need,material,availability,scheduled_at,updated_at&order=updated_at.desc&limit=100`, { headers: this.headers() })
     ]);
     if (!confirmedResponse.ok) throw new Error(`No se pudieron consultar solicitudes (${confirmedResponse.status}).`);
     if (!pendingResponse.ok) throw new Error(`No se pudieron consultar solicitudes (${pendingResponse.status}).`);
